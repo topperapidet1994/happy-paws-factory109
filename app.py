@@ -1,7 +1,6 @@
 """
 app.py
-Happy Paws Learning — Unified Worksheet Factory (Single-App Edition)
-รวม Batch 10-100 Studio, พรีวิวสด, เฉลยท้ายเล่ม และ TPT Pack ZIP ไว้ในหน้าเดียว
+Happy Paws Learning — Unified Worksheet Factory
 """
 from pathlib import Path
 from typing import List
@@ -33,8 +32,7 @@ def _render_batch_pdf(
     store_name: str,
     include_answer_key: bool,
 ) -> bytes:
-    template_dir = Path("templates")
-    env = Environment(loader=FileSystemLoader(str(template_dir)))
+    env = Environment(loader=FileSystemLoader(str(Path("templates"))))
     tmpl = env.get_template("worksheet_pro.html")
     html_str = tmpl.render(
         pages=pages_data,
@@ -45,11 +43,10 @@ def _render_batch_pdf(
     return HTML(string=html_str, base_url=".").write_pdf()
 
 
-def _pdf_page1_png(pdf_bytes: bytes, dpi: int = 120) -> bytes:
+def _pdf_page1_png(pdf_bytes: bytes, dpi: int = 125) -> bytes:
     doc = _pdfmod.open(stream=pdf_bytes, filetype="pdf")
     try:
-        pix = doc[0].get_pixmap(dpi=dpi)
-        return pix.tobytes("png")
+        return doc[0].get_pixmap(dpi=dpi).tobytes("png")
     finally:
         doc.close()
 
@@ -70,28 +67,16 @@ def _legacy_pdf_to_png(pdf_bytes: bytes, dpi: int = 130) -> List[bytes]:
         doc.close()
 
 
-st.set_page_config(
-    page_title="Happy Paws Learning — Worksheet Factory",
-    layout="wide",
-)
-
+st.set_page_config(page_title="Happy Paws Learning — Worksheet Factory", layout="wide")
 st.title("Happy Paws Learning — Worksheet Factory")
 
 tab_batch, tab_pack = st.tabs(["Batch 10–100 Studio", "TPT Complete Pack ZIP"])
 
-# =====================================================================
-# TAB 1: รวมทุกอย่างในหน้าเดียว (ตั้งค่า + พรีวิว + สร้าง 10-100 หน้า)
-# =====================================================================
 with tab_batch:
-    col_ctrl, col_prev = st.columns([1.05, 1.35], gap="large")
+    col_ctrl, col_prev = st.columns([1.0, 1.4], gap="large")
 
     with col_ctrl:
-        grade = st.selectbox(
-            "Grade Level",
-            ["Pre-K", "K", "1", "2", "3", "4", "5"],
-            index=1,
-            key="unified_grade",
-        )
+        grade = st.selectbox("Grade Level", ["Pre-K", "K", "1", "2", "3", "4", "5"], index=1, key="u_grade")
         typo = get_typography(grade)
         st.caption(
             f"Typography: Title **{typo.title_pt}pt** · Question **{typo.question_pt}pt** · "
@@ -99,62 +84,27 @@ with tab_batch:
         )
 
         all_topics = get_topics(grade)
-        topic_mode = st.radio(
-            "Topics",
-            ["All 10 Topics", "Select Specific"],
-            horizontal=True,
-            key="unified_topic_mode",
+        topic_mode = st.radio("Topics", ["All 10 Topics", "Select Specific"], horizontal=True, key="u_tmode")
+        selected_topics = all_topics if topic_mode == "All 10 Topics" else st.multiselect(
+            "Choose Topics", all_topics, default=all_topics[:2], key="u_topics"
         )
-        if topic_mode == "All 10 Topics":
-            selected_topics = all_topics
-        else:
-            selected_topics = st.multiselect(
-                "Choose Topics",
-                all_topics,
-                default=all_topics[:2],
-                key="unified_topics",
-            )
 
         all_sfs = get_sub_formats()
-        sf_labels = {s["id"]: f"{s['id'].upper()}: {s['name']} ({s['desc']})" for s in all_sfs}
+        sf_labels = {s["id"]: f"{s['id'].upper()}: {s['name']}" for s in all_sfs}
         selected_sfs = st.multiselect(
             "Sub-formats (10 Distinct Styles)",
             options=list(sf_labels.keys()),
             default=list(sf_labels.keys()),
             format_func=lambda k: sf_labels[k],
-            key="unified_sfs",
+            key="u_sfs",
         )
 
-        total_pages = st.selectbox(
-            "Batch Pages",
-            list(range(10, 101, 10)),
-            index=0,
-            key="unified_pages",
-        )
-        seed = st.number_input(
-            "Seed (New seed = brand-new problems)",
-            min_value=1,
-            value=20261221,
-            step=1,
-            key="unified_seed",
-        )
-        store_name = st.text_input(
-            "Store Name",
-            value="Happy Paws Learning",
-            key="unified_store",
-        )
-        include_ak = st.checkbox(
-            "Include Answer Key at End (Numbered from 1)",
-            value=True,
-            key="unified_ak",
-        )
+        total_pages = st.selectbox("Batch Pages", list(range(10, 101, 10)), index=0, key="u_pages")
+        seed = st.number_input("Seed", min_value=1, value=20261221, step=1, key="u_seed")
+        store_name = st.text_input("Store Name", value="Happy Paws Learning", key="u_store")
+        include_ak = st.checkbox("Include Answer Key at End (Numbered from 1)", value=True, key="u_ak")
 
-        generate_clicked = st.button(
-            f"Generate {total_pages}-Page PDF",
-            type="primary",
-            use_container_width=True,
-            key="unified_generate_btn",
-        )
+        gen_btn = st.button(f"Generate {total_pages}-Page PDF", type="primary", use_container_width=True, key="u_btn")
 
     with col_prev:
         st.subheader("Live Preview (Page 1)")
@@ -165,19 +115,14 @@ with tab_batch:
             total_pages=1,
             seed=int(seed),
         )
-        preview_pdf = _render_batch_pdf(
-            pages_data=preview_pages,
-            grade=grade,
-            store_name=store_name,
-            include_answer_key=False,
-        )
+        preview_pdf = _render_batch_pdf(preview_pages, grade, store_name, include_answer_key=False)
         st.image(
-            _pdf_page1_png(preview_pdf, dpi=115),
+            _pdf_page1_png(preview_pdf, dpi=125),
             caption=f"Grade {grade} · {preview_pages[0]['topic']}",
             use_container_width=True,
         )
 
-    if generate_clicked:
+    if gen_btn:
         with st.spinner(f"Generating {total_pages} unique pages..."):
             batch_pages = generate_batch_pages(
                 grade=grade,
@@ -186,13 +131,7 @@ with tab_batch:
                 total_pages=int(total_pages),
                 seed=int(seed),
             )
-            pdf_bytes = _render_batch_pdf(
-                pages_data=batch_pages,
-                grade=grade,
-                store_name=store_name,
-                include_answer_key=include_ak,
-            )
-
+            pdf_bytes = _render_batch_pdf(batch_pages, grade, store_name, include_answer_key=include_ak)
         st.success(f"Ready: {total_pages} pages" + (" + Answer Key" if include_ak else ""))
         st.download_button(
             label=f"Download PDF ({total_pages} Pages)",
@@ -202,22 +141,19 @@ with tab_batch:
             use_container_width=True,
         )
 
-# =====================================================================
-# TAB 2: แพ็กขาย TPT แบบ ZIP (รวมอยู่ในแอปเดียวกัน)
-# =====================================================================
 with tab_pack:
     if not _HAS_LEGACY_PACK:
         st.info("Legacy TPT ZIP exporter modules are not detected in this deployment.")
     else:
-        pack_grade = st.selectbox("Pack Grade", ["K", "1", "2", "3", "4", "5"], index=2, key="pack_grade")
-        pack_diff = st.selectbox("Difficulty", ["Mild", "Standard", "Challenge"], index=1, key="pack_diff")
+        pack_grade = st.selectbox("Pack Grade", ["K", "1", "2", "3", "4", "5"], index=2, key="p_grade")
+        pack_diff = st.selectbox("Difficulty", ["Mild", "Standard", "Challenge"], index=1, key="p_diff")
         avail_topics = list(getattr(_legacy_generators, "GENERATOR_MAP", {}).keys()) or ["Addition"]
-        pack_topics = st.multiselect("Topics for ZIP", avail_topics, default=avail_topics[:1], key="pack_topics")
-        variants = st.slider("Variants per Topic", 1, 5, 2, key="pack_variants")
-        n_probs = st.selectbox("Problems per Sheet", [10, 12, 16, 20], index=0, key="pack_n_probs")
-        pack_store = st.text_input("Store Name", value="Happy Paws Learning", key="pack_store")
+        pack_topics = st.multiselect("Topics for ZIP", avail_topics, default=avail_topics[:1], key="p_topics")
+        variants = st.slider("Variants per Topic", 1, 5, 2, key="p_variants")
+        n_probs = st.selectbox("Problems per Sheet", [10, 12, 16, 20], index=0, key="p_nprobs")
+        pack_store = st.text_input("Store Name", value="Happy Paws Learning", key="p_store")
 
-        if st.button("Build Complete TPT Pack ZIP", type="primary", key="pack_btn"):
+        if st.button("Build Complete TPT Pack ZIP", type="primary", key="p_btn"):
             items = []
             chosen_topics = pack_topics or avail_topics[:1]
             for idx_t, t in enumerate(chosen_topics):
