@@ -9,7 +9,8 @@ def number_line(start=0, end=10, step=1, highlight=None, jump_from=None, jump_to
     """เส้นจำนวน"""
     highlight = highlight or []
     step = max(step, 1)
-    n = max((end - start) // step, 1)
+    span = max(end - start, 1)
+    n = max(span // step, 1)
     pad, h = 42, 78
     parts = [
         f'<svg viewBox="0 0 {width} {h}" xmlns="http://www.w3.org/2000/svg" '
@@ -20,8 +21,8 @@ def number_line(start=0, end=10, step=1, highlight=None, jump_from=None, jump_to
     parts.append(f'<polygon points="{width-pad+8},{y} {width-pad},{y-5} {width-pad},{y+5}" fill="#334155"/>')
 
     if jump_from is not None and jump_to is not None:
-        x1 = pad + (width - 2 * pad) * (jump_from - start) / max(end - start, 1)
-        x2 = pad + (width - 2 * pad) * (jump_to - start) / max(end - start, 1)
+        x1 = pad + (width - 2 * pad) * (jump_from - start) / span
+        x2 = pad + (width - 2 * pad) * (jump_to - start) / span
         mx = (x1 + x2) / 2
         my = y - 28 - abs(x2 - x1) * 0.12
         parts.append(
