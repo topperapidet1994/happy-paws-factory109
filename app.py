@@ -4,6 +4,7 @@ Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jum
 """
 import math
 import random
+import re
 from typing import Any, Dict, List
 import streamlit as st
 from weasyprint import HTML
@@ -29,6 +30,55 @@ def _box_html(color: str, w: str = "56px", h: str = "28px") -> str:
         f"<span style='display:inline-block;min-width:{w};height:{h};"
         f"border:1.8px solid {color};border-radius:5px;vertical-align:middle;background:#ffffff;'></span>"
     )
+
+
+def _split_title_two_lines(topic: str, max_chars_per_line: int = 26) -> List[str]:
+    """ตัดหัวข้อสูงสุด 2 บรรทัด โดยไม่ตัดกลางคำและไม่แยกวงเล็บออกจากคำด้านหน้า"""
+    clean = re.sub(r"\s+", " ", topic.strip())
+    if len(clean) <= max_chars_per_line:
+        return [clean]
+
+    # รวม token ที่เป็น "คำ (วงเล็บ)" หรือ "คำ/คำ" เข้าด้วยกันเพื่อไม่ให้วงเล็บหลุดไปอยู่คนเดียว
+    raw_tokens = clean.split(" ")
+    tokens: List[str] = []
+    for tok in raw_tokens:
+        if tokens and re.fullmatch(r"\([^)]*\)", tok):
+            tokens[-1] = f"{tokens[-1]} {tok}"
+        elif tokens and tokens[-1].endswith("/"):
+            tokens[-1] = f"{tokens[-1]}{tok}"
+        else:
+            tokens.append(tok)
+
+    lines: List[str] = []
+    current = ""
+    for tok in tokens:
+        candidate = tok if not current else f"{current} {tok}"
+        if len(candidate) <= max_chars_per_line or not current:
+            current = candidate
+        else:
+            lines.append(current)
+            current = tok
+            if len(lines) == 1:
+                # เก็บส่วนที่เหลือทั้งหมดไว้ในบรรทัดที่ 2 แล้วค่อยย่อฟอนต์ตามความยาวถ้าจำเป็น
+                rest = tokens[tokens.index(tok) + 1 :] if tok in tokens else []
+                current = " ".join([current] + rest).strip()
+                break
+
+    if current:
+        lines.append(current)
+    return lines[:2]
+
+
+def _format_title_html(topic: str, grade: str) -> tuple[str, int]:
+    lines = _split_title_two_lines(topic, max_chars_per_line=26 if grade == "K" else 30)
+    longest = max(len(x) for x in lines)
+    base_pt = 20 if grade == "K" else 18
+    if len(lines) == 2:
+        pt = min(base_pt, 16 if longest <= 26 else 14)
+    else:
+        pt = base_pt if longest <= 22 else min(base_pt, 17)
+    joined = "<br>".join(lines)
+    return joined, pt
 
 
 def _clock_svg(hour: int, minute: int, color: str = "#000000", size: int = 128) -> str:
@@ -283,7 +333,7 @@ def _build_worksheet_html(
                 )
             tr_rows.append(f"<tr>{''.join(tds)}</tr>")
 
-        t_pt = max(20, int(p["title_pt"])) if p["grade"] == "K" else int(p["title_pt"])
+        title_html, t_pt = _format_title_html(str(p["topic"]), str(p["grade"]))
         dir_pt = max(14, int(p["question_pt"]) - 3) if p["grade"] == "K" else max(12, int(p["question_pt"]) - 2)
         sheets.append(
             f"""
@@ -292,7 +342,7 @@ def _build_worksheet_html(
                 <tr>
                   <td class="hdr-spacer"></td>
                   <td class="hdr-center">
-                    <div class="title" style="font-size:{t_pt}pt;">{p['topic']}</div>
+                    <div class="title" style="font-size:{t_pt}pt;">{title_html}</div>
                     <div class="sub">Grade {p['grade']} · Set {p['page_num']}</div>
                   </td>
                   <td class="score">Score: {_box_html(primary, '44px', '24px')} / {len(probs)}</td>
@@ -342,9 +392,9 @@ def _build_worksheet_html(
     margin-bottom: 8px;
     table-layout: fixed;
   }}
-  .hdr-spacer {{ width: 22%; }}
-  .hdr-center {{ width: 56%; text-align: center; vertical-align: middle; }}
-  .title {{ font-weight: 800; line-height: 1.12; }}
+  .hdr-spacer {{ width: 12%; }}
+  .hdr-center {{ width: 66%; text-align: center; vertical-align: middle; }}
+  .title {{ font-weight: 800; line-height: 1.12; word-break: normal; overflow-wrap: normal; }}
   .sub {{ font-size: 9.5pt; color: {muted}; margin-top: 2px; }}
   .score {{ width: 22%; text-align: right; vertical-align: middle; font-weight: 700; font-size: 10.5pt; }}
   .meta {{ width: 100%; font-size: 10pt; margin-bottom: 7px; }}
