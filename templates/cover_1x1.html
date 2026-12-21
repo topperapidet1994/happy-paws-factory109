@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+  @page { size: 7.5in 7.5in; margin: 0; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    width: 7.5in;
+    height: 7.5in;
+    font-family: "{{ theme.font_family }}", "Nunito", sans-serif;
+    background: linear-gradient(155deg, {{ theme.accent_bg }} 0%, #ffffff 58%, {{ theme.accent_bg }} 100%);
+    padding: 36px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 12px solid {{ theme.primary }};
+  }
+  .top-row { display: flex; justify-content: space-between; align-items: center; }
+  .store-pill {
+    background: #ffffff;
+    color: {{ theme.primary }};
+    border: 2.5px solid {{ theme.primary }};
+    padding: 8px 18px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 15pt;
+  }
+  .grade-pill {
+    background: {{ theme.primary }};
+    color: #ffffff;
+    padding: 8px 20px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 16pt;
+  }
+  .hero { text-align: center; margin: 14px 0; }
+  .hero h1 { margin: 0; font-size: 36pt; color: {{ theme.primary }}; line-height: 1.1; }
+  .hero p { margin: 10px 0 0; font-size: 16pt; color: #334155; font-weight: 600; }
+  .preview-frame {
+    background: #ffffff;
+    border: 3px solid {{ theme.primary }};
+    border-radius: 16px;
+    padding: 12px;
+    height: 3.65in;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .preview-frame img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .bottom-bar {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13pt;
+    font-weight: 700;
+    color: {{ theme.primary }};
+  }
+</style>
+</head>
+<body>
+  <div class="top-row">
+    <div class="store-pill">{{ store_name }}</div>
+    <div class="grade-pill">{{ grade_label }} · {{ difficulty }}</div>
+  </div>
+  <div class="hero">
+    <h1>NO PREP PRINTABLES</h1>
+    <p>{{ topics_summary }} + Answer Keys</p>
+  </div>
+  <div class="preview-frame">
+    {% if preview_data_uri %}
+    <img src="{{ preview_data_uri }}" alt="Worksheet Preview">
+    {% endif %}
+  </div>
+  <div class="bottom-bar">
+    <span>US Letter PDF</span>
+    <span>{{ total_sets }} Ready-to-Print Sets</span>
+  </div>
+</body>
+</html>
