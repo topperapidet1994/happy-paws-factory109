@@ -1,6 +1,6 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory (Full-Page + Overlay Answer Key)
+Happy Paws Learning — Worksheet Factory (Clean Full-Page + Overlay Answer Key)
 """
 from typing import Any, Dict, List
 import streamlit as st
@@ -14,7 +14,7 @@ from curriculum_v2 import (
     get_grade_spec,
     get_grade_topics,
 )
-from engine_v3 import generate_full_pages
+from engine_v4 import generate_full_pages
 
 try:
     import pymupdf as _pdfmod
@@ -22,10 +22,47 @@ except ImportError:
     import fitz as _pdfmod
 
 
-def _ans_box(color: str, width: str = "58px", height: str = "30px") -> str:
+def _box_html(color: str, w: str = "54px", h: str = "28px") -> str:
     return (
-        f"<span style='display:inline-block;min-width:{width};height:{height};"
+        f"<span style='display:inline-block;min-width:{w};height:{h};"
         f"border:2px solid {color};border-radius:6px;vertical-align:middle;background:#ffffff;'></span>"
+    )
+
+
+def _ten_frame_svg(count: int, color: str, scale: float = 1.0) -> str:
+    w = int(210 * min(scale, 1.25))
+    h = int(84 * min(scale, 1.25))
+    cell_w = w / 5.0
+    cell_h = h / 2.0
+    parts = [
+        f"<svg width='{w}' height='{h}' viewBox='0 0 {w} {h}' style='display:block;margin:4px auto;'>",
+        f"<rect x='1' y='1' width='{w-2}' height='{h-2}' fill='#ffffff' stroke='{color}' stroke-width='2'/>",
+    ]
+    for c in range(1, 5):
+        x = c * cell_w
+        parts.append(f"<line x1='{x:.1f}' y1='0' x2='{x:.1f}' y2='{h}' stroke='{color}' stroke-width='1.5'/>")
+    parts.append(f"<line x1='0' y1='{cell_h:.1f}' x2='{w}' y2='{cell_h:.1f}' stroke='{color}' stroke-width='1.5'/>")
+    r_dot = min(cell_w, cell_h) * 0.28
+    for idx in range(min(count, 10)):
+        r = idx // 5
+        c = idx % 5
+        cx = (c + 0.5) * cell_w
+        cy = (r + 0.5) * cell_h
+        parts.append(f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='{r_dot:.1f}' fill='{color}'/>")
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _clock_svg(hour: int, minute: int, color: str) -> str:
+    h_angle = (hour % 12) * 30 + minute * 0.5
+    m_angle = minute * 6
+    return (
+        "<svg width='88' height='88' viewBox='0 0 100 100' style='display:block;margin:4px auto;'>"
+        f"<circle cx='50' cy='50' r='44' fill='#ffffff' stroke='{color}' stroke-width='3'/>"
+        f"<circle cx='50' cy='50' r='3.5' fill='{color}'/>"
+        f"<line x1='50' y1='50' x2='50' y2='24' stroke='{color}' stroke-width='3.5' stroke-linecap='round' transform='rotate({h_angle:.1f} 50 50)'/>"
+        f"<line x1='50' y1='50' x2='50' y2='14' stroke='{color}' stroke-width='2.2' stroke-linecap='round' transform='rotate({m_angle:.1f} 50 50)'/>"
+        "</svg>"
     )
 
 
@@ -44,9 +81,8 @@ def _build_worksheet_html(
     page_blocks: List[str] = []
     for p in pages:
         probs = p["problems"]
-        rows = (len(probs) + 1) // 2
-        row_h_px = int(740 / max(1, rows))
-        row_h_px = max(84, min(175, row_h_px))
+        rows = max(1, (len(probs) + 1) // 2)
+        row_h_px = max(92, min(172, int(745 / rows)))
 
         tr_html: List[str] = []
         for i in range(0, len(probs), 2):
@@ -58,62 +94,61 @@ def _build_worksheet_html(
                     continue
 
                 kind = item["kind"]
-                if kind == "mcq":
+                if kind == "ten_frame":
+                    svg = _ten_frame_svg(int(item.get("count", 1)), primary, float(item.get("scale", 1.0)))
+                    body = (
+                        f"<div class='q-sub'>{item['question']}</div>"
+                        f"{svg}"
+                        f"<div class='bottom-row'>Answer: {_box_html(primary, '54px', '26px')}</div>"
+                    )
+                elif kind == "clock":
+                    svg = _clock_svg(int(item.get("clock_hour", 3)), int(item.get("clock_minute", 0)), primary)
+                    body = (
+                        f"<div class='q-sub'>{item['question']}</div>"
+                        f"{svg}"
+                        f"<div class='bottom-row'>Time: {_box_html(primary, '66px', '26px')}</div>"
+                    )
+                elif kind == "mcq":
                     opts = "".join(
                         f"<span class='opt-box'><strong>{o['letter']})</strong> {o['val']}</span>"
                         for o in item.get("options", [])
                     )
+                    extra = ""
+                    if "count" in item:
+                        extra = _ten_frame_svg(int(item["count"]), primary, 0.85)
+                    elif "clock_hour" in item:
+                        extra = _clock_svg(int(item["clock_hour"]), int(item["clock_minute"]), primary)
                     body = (
                         f"<div class='q-main'>{item['question']}</div>"
-                        f"<div class='bottom-choices'>{opts}</div>"
+                        f"{extra}"
+                        f"<div class='bottom-row'>{opts}</div>"
                     )
                 elif kind == "tf":
                     body = (
                         f"<div class='q-main'>{item['question']}</div>"
-                        f"<div class='bottom-choices'>"
-                        f"<span class='tf-box'>&#9744; True</span>"
-                        f"<span class='tf-box'>&#9744; False</span>"
+                        f"<div class='bottom-row'>"
+                        f"<span class='tf-box'>[ ] True</span>"
+                        f"<span class='tf-box'>[ ] False</span>"
                         f"</div>"
                     )
                 elif kind == "cmp":
                     body = (
                         f"<div class='cmp-row'>"
                         f"<span>{item['left']}</span>"
-                        f"{_ans_box(primary, width='44px', height='34px')}"
+                        f"{_box_html(primary, '44px', '34px')}"
                         f"<span>{item['right']}</span>"
                         f"</div>"
-                    )
-                elif kind == "number_line":
-                    max_nl = int(item.get("max_nl", 10))
-                    ticks = "".join(f"<td>{k}</td>" for k in range(max_nl + 1))
-                    body = (
-                        f"<div class='q-main'>{item['question']} = {_ans_box(primary)}</div>"
-                        f"<div class='nl-line'></div>"
-                        f"<table class='nl-ticks'><tr>{ticks}</tr></table>"
-                    )
-                elif kind == "ten_frame":
-                    cnt = int(item.get("count", 1))
-                    cells = "".join(
-                        f"<td>{'&#9679;' if k < cnt else ''}</td>"
-                        for k in range(10)
-                    )
-                    body = (
-                        f"<div class='q-sub'>{item['question']}</div>"
-                        f"<table class='tf-grid'><tr>{cells[:len(cells)//2]}</tr><tr>{cells[len(cells)//2:]}</tr></table>"
-                        f"<div class='tf-ans'>Answer: {_ans_box(primary, width='52px', height='26px')}</div>"
                     )
                 elif kind == "word":
                     body = (
                         f"<div class='q-word'>{item['question']}</div>"
-                        f"<div class='tf-ans'>Answer: {_ans_box(primary, width='58px', height='28px')}</div>"
+                        f"<div class='bottom-row'>Answer: {_box_html(primary, '60px', '28px')}</div>"
                     )
                 else:
-                    left = _ans_box(primary) if item.get("left") == "box" else item.get("left", "")
-                    right = _ans_box(primary) if item.get("right") == "box" else item.get("right", "")
-                    eq = _ans_box(primary) if item.get("eq") == "box" else item.get("eq", "")
-                    body = (
-                        f"<div class='q-main'>{left} {item.get('op','+')} {right} = {eq}</div>"
-                    )
+                    left = _box_html(primary) if item.get("left") == "box" else item.get("left", "")
+                    right = _box_html(primary) if item.get("right") == "box" else item.get("right", "")
+                    eq = _box_html(primary) if item.get("eq") == "box" else item.get("eq", "")
+                    body = f"<div class='cmp-row'>{left} {item.get('op','+')} {right} = {eq}</div>"
 
                 tds.append(
                     f"<td class='cell' style='height:{row_h_px}px;background:{card_bg};'>"
@@ -132,7 +167,7 @@ def _build_worksheet_html(
                     <div class="title" style="font-size:{p['title_pt']}pt;">{p['topic']}</div>
                     <div class="sub">Grade {p['grade']} · Set {p['page_num']}</div>
                   </td>
-                  <td class="score">Score: {_ans_box(primary, width='44px', height='24px')} / {len(probs)}</td>
+                  <td class="score">Score: {_box_html(primary, '44px', '24px')} / {len(probs)}</td>
                 </tr>
               </table>
               <table class="meta">
@@ -154,7 +189,7 @@ def _build_worksheet_html(
 
     return f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><style>
-  @page {{ size: 8.5in 11in; margin: 0.32in; }}
+  @page {{ size: 8.5in 11in; margin: 0.35in; }}
   body {{
     margin: 0;
     font-family: "{font_family}", "Comic Neue", Arial, sans-serif;
@@ -162,8 +197,8 @@ def _build_worksheet_html(
     background: #ffffff;
   }}
   .page {{
-    width: 7.86in;
-    height: 10.36in;
+    width: 7.8in;
+    height: 10.3in;
     border: {bcfg['width']} {bcfg['style']} {primary};
     border-radius: {bcfg['radius']};
     padding: 10px 12px 26px 12px;
@@ -188,10 +223,10 @@ def _build_worksheet_html(
   }}
   .q-num {{ font-size: 9.5pt; font-weight: 800; color: {muted}; }}
   .q-main {{ font-weight: 700; margin-top: 2px; }}
-  .q-sub {{ font-size: 9.5pt; color: {muted}; margin-bottom: 3px; }}
+  .q-sub {{ font-size: 9.5pt; color: {muted}; margin-bottom: 2px; }}
   .q-word {{ font-size: 10.5pt; font-weight: 700; line-height: 1.25; }}
-  .cmp-row {{ font-weight: 700; margin-top: 10px; }}
-  .bottom-choices {{ margin-top: 10px; font-size: 10.5pt; font-weight: 700; }}
+  .cmp-row {{ font-weight: 700; margin-top: 8px; }}
+  .bottom-row {{ margin-top: 8px; font-size: 10.5pt; font-weight: 700; }}
   .opt-box, .tf-box {{
     display: inline-block;
     border: 1.5px solid {primary};
@@ -200,11 +235,6 @@ def _build_worksheet_html(
     margin-right: 6px;
     background: #ffffff;
   }}
-  .nl-line {{ border-top: 2px solid {primary}; margin-top: 10px; }}
-  .nl-ticks {{ width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 7.5pt; text-align: center; }}
-  .tf-grid {{ border-collapse: collapse; margin: 3px auto; }}
-  .tf-grid td {{ width: 22px; height: 22px; border: 1.5px solid {primary}; text-align: center; font-size: 11pt; }}
-  .tf-ans {{ margin-top: 4px; font-size: 10.5pt; font-weight: 700; }}
   .foot {{
     position: absolute; left: 12px; right: 12px; bottom: 6px;
     width: calc(100% - 24px); border-top: 1px solid {muted};
