@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  @page {
+    size: Letter portrait;
+    margin: 0.42in;
+    background-color: #ffffff;
+  }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: "Nunito", "Comic Neue", Arial, sans-serif;
+    color: #111827;
+    background: #ffffff;
+  }
+  .sheet {
+    border: 2.5px solid #1e3a8a;
+    border-radius: 10px;
+    padding: 14px 18px 12px 18px;
+    page-break-after: always;
+  }
+  .sheet:last-child {
+    page-break-after: auto;
+  }
+  .hdr-table {
+    width: 100%;
+    border-collapse: collapse;
+    border-bottom: 2px solid #cbd5e1;
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+  }
+  .hdr-title {
+    font-weight: 800;
+    color: #1e3a8a;
+    margin: 0;
+    line-height: 1.15;
+  }
+  .hdr-meta {
+    text-align: right;
+    font-size: 10pt;
+    color: #475569;
+    white-space: nowrap;
+  }
+  .name-row {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 10px;
+    font-size: 10.5pt;
+    color: #334155;
+  }
+  .prob-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 8px 8px;
+  }
+  .prob-cell {
+    width: 50%;
+    vertical-align: middle;
+    border: 1.25px solid #cbd5e1;
+    border-radius: 7px;
+    background: #f8fafc;
+    page-break-inside: avoid;
+  }
+  .p-num {
+    display: inline-block;
+    min-width: 22px;
+    height: 22px;
+    line-height: 22px;
+    text-align: center;
+    border-radius: 50%;
+    background: #1e3a8a;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 10pt;
+    margin-right: 6px;
+  }
+  .p-tag {
+    display: block;
+    font-size: 8.5pt;
+    color: #64748b;
+    margin-bottom: 2px;
+  }
+  .footer {
+    margin-top: 8px;
+    padding-top: 5px;
+    border-top: 1px dashed #cbd5e1;
+    width: 100%;
+    font-size: 8.5pt;
+    color: #64748b;
+  }
+  .ak-grid {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 8px;
+  }
+  .ak-grid td {
+    border: 1px solid #cbd5e1;
+    padding: 5px 8px;
+    font-size: 10pt;
+    width: 25%;
+  }
+</style>
+</head>
+<body>
+
+{% for page in pages %}
+<div class="sheet">
+  <table class="hdr-table">
+    <tr>
+      <td>
+        <div class="hdr-title" style="font-size: {{ page.title_pt }}pt;">{{ page.topic }}</div>
+        <div style="font-size: {{ page.sub_pt }}pt; color:#475569; margin-top:2px;">
+          Grade {{ page.grade }} · Set {{ page.page_no }} · No Prep Printable
+        </div>
+      </td>
+      <td class="hdr-meta">
+        Score: ____ / {{ page.problems|length }}
+      </td>
+    </tr>
+  </table>
+
+  <table class="name-row">
+    <tr>
+      <td style="width:65%;">Name: ___________________________</td>
+      <td style="width:35%; text-align:right;">Date: ______________</td>
+    </tr>
+  </table>
+
+  <table class="prob-table">
+    {% for i in range(0, page.problems|length, 2) %}
+    <tr>
+      <td class="prob-cell" style="padding: {{ page.row_padding_px }}px 10px;">
+        <span class="p-tag">{{ page.problems[i].tag }}</span>
+        <div style="font-size: {{ page.question_pt }}pt; font-weight:700; line-height:1.3;">
+          <span class="p-num">{{ page.problems[i].num }}</span>{{ page.problems[i].q }}
+        </div>
+      </td>
+      <td class="prob-cell" style="padding: {{ page.row_padding_px }}px 10px;">
+        {% if i + 1 < page.problems|length %}
+        <span class="p-tag">{{ page.problems[i+1].tag }}</span>
+        <div style="font-size: {{ page.question_pt }}pt; font-weight:700; line-height:1.3;">
+          <span class="p-num">{{ page.problems[i+1].num }}</span>{{ page.problems[i+1].q }}
+        </div>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+
+  <table class="footer">
+    <tr>
+      <td>{{ store_name }}</td>
+      <td style="text-align:right;">Page {{ page.page_no }}</td>
+    </tr>
+  </table>
+</div>
+{% endfor %}
+
+{% if include_answer_key %}
+<div class="sheet">
+  <table class="hdr-table">
+    <tr>
+      <td>
+        <div class="hdr-title" style="font-size: 18pt;">Answer Key</div>
+        <div style="font-size: 10pt; color:#475569;">Grade {{ grade }} · {{ pages|length }} Sets (Numbered from 1)</div>
+      </td>
+      <td class="hdr-meta">{{ store_name }}</td>
+    </tr>
+  </table>
+  {% for page in pages %}
+    <div style="font-weight:700; color:#1e3a8a; font-size:10.5pt; margin-top:8px;">
+      Set {{ page.page_no }} — {{ page.topic }}
+    </div>
+    <table class="ak-grid">
+      {% for i in range(0, page.problems|length, 4) %}
+      <tr>
+        {% for j in range(4) %}
+          <td>
+            {% if i + j < page.problems|length %}
+              <strong>{{ page.problems[i+j].num }}.</strong> {{ page.problems[i+j].a }}
+            {% endif %}
+          </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </table>
+  {% endfor %}
+</div>
+{% endif %}
+
+</body>
+</html>
