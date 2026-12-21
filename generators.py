@@ -1,6 +1,6 @@
 """
 generators.py
-เครื่องสร้างโจทย์อัจฉริยะ 10 ประเภท + Adaptive Difficulty + กันซ้ำ + ประเมินภาระหน้ากระดาษ
+เครื่องสร้างโจทย์อัจฉริยะ 13 ประเภท + Adaptive Difficulty + กันซ้ำ + ประเมินภาระหน้ากระดาษ
 """
 import math
 import random
@@ -42,7 +42,12 @@ def _scaled_range(level: str, difficulty: str):
     return (lo, hi)
 
 
-def _collect_unique(factory: Callable[[random.Random], Problem], n: int, rng: random.Random, max_attempts: int = 800) -> List[Problem]:
+def _collect_unique(
+    factory: Callable[[random.Random], Problem],
+    n: int,
+    rng: random.Random,
+    max_attempts: int = 800,
+) -> List[Problem]:
     seen = set()
     probs: List[Problem] = []
     attempts = 0
@@ -64,7 +69,11 @@ def gen_addition(n=20, level="1", use_visual=True, difficulty="Standard", rng=No
 
     def _factory(r: random.Random) -> Problem:
         a, b = r.randint(lo, hi), r.randint(lo, hi)
-        svg = ill.number_line(0, a + b, 1, highlight=[a, a + b], jump_from=a, jump_to=a + b) if (use_visual and a + b <= 20) else None
+        svg = (
+            ill.number_line(0, a + b, 1, highlight=[a, a + b], jump_from=a, jump_to=a + b)
+            if (use_visual and a + b <= 20)
+            else None
+        )
         return Problem(0, f"{a} + {b} = ______", str(a + b), skill_tag="add", weight=1.35 if svg else 1.0, svg=svg)
 
     return _collect_unique(_factory, n, rng)
@@ -77,7 +86,11 @@ def gen_subtraction(n=20, level="1", use_visual=True, difficulty="Standard", rng
     def _factory(r: random.Random) -> Problem:
         a = r.randint(max(lo, 2), hi)
         b = r.randint(1, a)
-        svg = ill.number_line(0, a, 1, highlight=[a - b, a], jump_from=a, jump_to=a - b) if (use_visual and a <= 20) else None
+        svg = (
+            ill.number_line(0, a, 1, highlight=[a - b, a], jump_from=a, jump_to=a - b)
+            if (use_visual and a <= 20)
+            else None
+        )
         return Problem(0, f"{a} − {b} = ______", str(a - b), skill_tag="sub", weight=1.35 if svg else 1.0, svg=svg)
 
     return _collect_unique(_factory, n, rng)
@@ -143,7 +156,11 @@ def gen_missing_addend(n=15, level="1", use_visual=True, difficulty="Standard", 
         missing, known = r.randint(lo, hi), r.randint(lo, hi)
         total = missing + known
         jump_from = r.choice([known, missing])
-        svg = ill.number_line(0, total, 1, highlight=[jump_from, total], jump_from=jump_from, jump_to=total) if (use_visual and total <= 20) else None
+        svg = (
+            ill.number_line(0, total, 1, highlight=[jump_from, total], jump_from=jump_from, jump_to=total)
+            if (use_visual and total <= 20)
+            else None
+        )
         q = f"_____ + {known} = {total}" if r.random() < 0.5 else f"{known} + _____ = {total}"
         return Problem(0, q, str(missing), skill_tag="missing_addend", weight=1.35 if svg else 1.05, svg=svg)
 
@@ -181,7 +198,11 @@ def gen_word_problems(n=10, level="2", use_visual=True, difficulty="Standard", r
 
 def gen_fractions(n=12, level="3", use_visual=True, difficulty="Standard", rng=None):
     rng = rng or random.Random()
-    dens = [2, 3, 4] if difficulty == "Mild" else ([2, 3, 4, 5, 6, 8, 10, 12] if difficulty == "Challenge" else [2, 3, 4, 5, 6, 8])
+    dens = (
+        [2, 3, 4]
+        if difficulty == "Mild"
+        else ([2, 3, 4, 5, 6, 8, 10, 12] if difficulty == "Challenge" else [2, 3, 4, 5, 6, 8])
+    )
 
     def _factory(r: random.Random) -> Problem:
         den = r.choice(dens)
@@ -205,6 +226,66 @@ def gen_fractions(n=12, level="3", use_visual=True, difficulty="Standard", rng=N
         ans = f"{ans_num//g}/{den//g}" if den // g != 1 else str(ans_num // g)
         svg = ill.fraction_bar(num, den) if use_visual else None
         return Problem(0, f"{num}/{den} + {num2}/{den} = ______", ans, skill_tag="frac_add", weight=1.4 if svg else 1.0, svg=svg)
+
+    return _collect_unique(_factory, n, rng)
+
+
+def gen_decimals(n=15, level="4", use_visual=True, difficulty="Standard", rng=None):
+    rng = rng or random.Random()
+    digits = 1 if (level in ("K", "1", "2", "3") or difficulty == "Mild") else 2
+
+    def _factory(r: random.Random) -> Problem:
+        op = r.choice(["+", "−"])
+        scale = 10 ** digits
+        a_i = r.randint(1 * scale, 20 * scale)
+        b_i = r.randint(1 * scale, 10 * scale)
+        if op == "−" and b_i > a_i:
+            a_i, b_i = b_i, a_i
+        a, b = a_i / scale, b_i / scale
+        ans = (a_i + b_i) / scale if op == "+" else (a_i - b_i) / scale
+        fmt = f"{{:.{digits}f}}"
+        q = f"{fmt.format(a)} {op} {fmt.format(b)} = ______"
+        return Problem(0, q, fmt.format(ans), skill_tag=f"dec_{op}", weight=1.1)
+
+    return _collect_unique(_factory, n, rng)
+
+
+def gen_percentages(n=12, level="5", use_visual=True, difficulty="Standard", rng=None):
+    rng = rng or random.Random()
+    bases = [20, 40, 50, 100] if difficulty == "Mild" else [20, 40, 50, 60, 80, 100, 200]
+    pcts = [10, 20, 25, 50, 75] if difficulty != "Challenge" else [5, 10, 15, 20, 25, 30, 40, 50, 75, 80]
+
+    def _factory(r: random.Random) -> Problem:
+        mode = r.choice(["grid", "of_number"]) if use_visual else "of_number"
+        pct = r.choice(pcts)
+        if mode == "grid":
+            svg = ill.percent_grid(pct)
+            return Problem(0, "What percent of the grid is shaded? ______%", f"{pct}%", skill_tag="pct_grid", weight=1.55, svg=svg)
+        base = r.choice(bases)
+        ans = (pct * base) / 100
+        ans_str = str(int(ans)) if ans.is_integer() else f"{ans:.2f}"
+        return Problem(0, f"What is {pct}% of {base}? ______", ans_str, skill_tag="pct_of", weight=1.15)
+
+    return _collect_unique(_factory, n, rng)
+
+
+def gen_area_perimeter(n=12, level="3", use_visual=True, difficulty="Standard", rng=None):
+    rng = rng or random.Random()
+    hi = 8 if difficulty == "Mild" else (15 if difficulty == "Challenge" else 12)
+
+    def _factory(r: random.Random) -> Problem:
+        length = r.randint(3, hi)
+        width = r.randint(2, min(length, hi - 1))
+        unit = r.choice(["cm", "m", "in"])
+        kind = r.choice(["area", "perimeter"])
+        svg = ill.rectangle_dims(length, width, unit) if use_visual else None
+        if kind == "area":
+            q = f"Find the AREA of the rectangle: ______ {unit}²"
+            ans = f"{length * width} {unit}²"
+        else:
+            q = f"Find the PERIMETER of the rectangle: ______ {unit}"
+            ans = f"{2 * (length + width)} {unit}"
+        return Problem(0, q, ans, skill_tag=kind, weight=1.6 if svg else 1.15, svg=svg)
 
     return _collect_unique(_factory, n, rng)
 
@@ -251,12 +332,22 @@ GENERATOR_MAP: Dict[str, Callable] = {
     "Missing Addends": gen_missing_addend,
     "Word Problems": gen_word_problems,
     "Fractions": gen_fractions,
+    "Decimals": gen_decimals,
+    "Percentages": gen_percentages,
+    "Area & Perimeter": gen_area_perimeter,
     "Telling Time": gen_time,
     "Place Value": gen_place_value,
 }
 
 
-def generate(topic: str, n: int, level: str, use_visual: bool = True, difficulty: str = "Standard", seed: Optional[int] = None) -> List[Problem]:
+def generate(
+    topic: str,
+    n: int,
+    level: str,
+    use_visual: bool = True,
+    difficulty: str = "Standard",
+    seed: Optional[int] = None,
+) -> List[Problem]:
     rng = random.Random(seed) if seed is not None else random.Random()
     fn = GENERATOR_MAP.get(topic, gen_addition)
     return fn(n=n, level=level, use_visual=use_visual, difficulty=difficulty, rng=rng)
@@ -273,4 +364,9 @@ def layout_qa_report(problems: List[Problem], columns: int) -> Dict:
         status, note = "Sparse", "พื้นที่ว่างเยอะ สามารถเพิ่มจำนวนข้อได้"
     else:
         status, note = "Balanced", "สัดส่วนเหมาะสำหรับพิมพ์ 1 หน้า"
-    return {"score": round(min(100.0, max(0.0, (1.0 - abs(ratio - 0.85)) * 100)), 1), "ratio": round(ratio, 2), "status": status, "note": note}
+    return {
+        "score": round(min(100.0, max(0.0, (1.0 - abs(ratio - 0.85)) * 100)), 1),
+        "ratio": round(ratio, 2),
+        "status": status,
+        "note": note,
+    }
