@@ -1,7 +1,9 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory (Single-Page Lock + Topic-Matched Subformats)
+Happy Paws Learning — Worksheet Factory (Single-Page Lock + Topic-Matched Subformats + v3 Clocks/Overlay)
 """
+import math
+import random
 from typing import Any, Dict, List
 import streamlit as st
 from weasyprint import HTML
@@ -22,27 +24,59 @@ except ImportError:
     import fitz as _pdfmod
 
 
-def _box_html(color: str, w: str = "48px", h: str = "24px") -> str:
+def _box_html(color: str, w: str = "52px", h: str = "26px") -> str:
     return (
         f"<span style='display:inline-block;min-width:{w};height:{h};"
         f"border:1.8px solid {color};border-radius:5px;vertical-align:middle;background:#ffffff;'></span>"
     )
 
 
-def _clock_svg(hour: int, minute: int, color: str, size: int = 64) -> str:
-    ha = (hour % 12) * 30 + minute * 0.5
-    ma = minute * 6
-    return (
-        f"<svg width='{size}' height='{size}' viewBox='0 0 100 100' style='display:block;margin:2px auto;'>"
-        f"<circle cx='50' cy='50' r='44' fill='#ffffff' stroke='{color}' stroke-width='3.2'/>"
-        f"<circle cx='50' cy='50' r='3.5' fill='{color}'/>"
-        f"<line x1='50' y1='50' x2='50' y2='25' stroke='{color}' stroke-width='3.6' stroke-linecap='round' transform='rotate({ha:.1f} 50 50)'/>"
-        f"<line x1='50' y1='50' x2='50' y2='14' stroke='{color}' stroke-width='2.2' stroke-linecap='round' transform='rotate({ma:.1f} 50 50)'/>"
-        "</svg>"
+def _clock_svg(hour: int, minute: int, color: str = "#000000", size: int = 116) -> str:
+    cx, cy, r = 64, 64, 56
+    parts = [
+        f"<svg width='{size}' height='{size}' viewBox='0 0 128 128' style='display:block;margin:0 auto;'>",
+        f"<circle cx='{cx}' cy='{cy}' r='{r}' fill='#ffffff' stroke='{color}' stroke-width='3.2'/>",
+    ]
+    # 60 minute ticks (major every 5 minutes)
+    for m in range(60):
+        ang = math.radians(m * 6 - 90)
+        r_out = r - 1.5
+        r_in = r - (9.5 if m % 5 == 0 else 4.5)
+        sw = 2.4 if m % 5 == 0 else 1.1
+        x1, y1 = cx + r_in * math.cos(ang), cy + r_in * math.sin(ang)
+        x2, y2 = cx + r_out * math.cos(ang), cy + r_out * math.sin(ang)
+        parts.append(
+            f"<line x1='{x1:.1f}' y1='{y1:.1f}' x2='{x2:.1f}' y2='{y2:.1f}' "
+            f"stroke='{color}' stroke-width='{sw}'/>"
+        )
+    # 12 hour numerals
+    for h in range(1, 13):
+        ang = math.radians(h * 30 - 90)
+        rx = cx + (r - 19) * math.cos(ang)
+        ry = cy + (r - 19) * math.sin(ang)
+        parts.append(
+            f"<text x='{rx:.1f}' y='{ry + 4:.1f}' text-anchor='middle' "
+            f"font-size='11.5' font-weight='800' fill='{color}'>{h}</text>"
+        )
+    # Hour hand (short, thick) & Minute hand (long, thin)
+    h_ang = math.radians((hour % 12) * 30 + minute * 0.5 - 90)
+    hx, hy = cx + 25 * math.cos(h_ang), cy + 25 * math.sin(h_ang)
+    parts.append(
+        f"<line x1='{cx}' y1='{cy}' x2='{hx:.1f}' y2='{hy:.1f}' "
+        f"stroke='{color}' stroke-width='4.8' stroke-linecap='round'/>"
     )
+    m_ang = math.radians(minute * 6 - 90)
+    mx, my = cx + 38 * math.cos(m_ang), cy + 38 * math.sin(m_ang)
+    parts.append(
+        f"<line x1='{cx}' y1='{cy}' x2='{mx:.1f}' y2='{my:.1f}' "
+        f"stroke='{color}' stroke-width='2.4' stroke-linecap='round'/>"
+    )
+    parts.append(f"<circle cx='{cx}' cy='{cy}' r='4.2' fill='{color}'/>")
+    parts.append("</svg>")
+    return "".join(parts)
 
 
-def _ten_frame_svg(count: int, color: str, w: int = 165, h: int = 58) -> str:
+def _ten_frame_svg(count: int, color: str, w: int = 185, h: int = 66) -> str:
     cw, ch = w / 5.0, h / 2.0
     parts = [
         f"<svg width='{w}' height='{h}' viewBox='0 0 {w} {h}' style='display:block;margin:2px auto;'>",
@@ -59,34 +93,37 @@ def _ten_frame_svg(count: int, color: str, w: int = 165, h: int = 58) -> str:
 
 
 def _fraction_svg(den: int, shaded: int, color: str) -> str:
-    w, h = 180, 26
+    w, h = 200, 30
     cw = w / max(1, den)
     parts = [f"<svg width='{w}' height='{h}' viewBox='0 0 {w} {h}' style='display:block;margin:4px auto;'>"]
     for i in range(den):
         fill = color if i < shaded else "#ffffff"
-        parts.append(f"<rect x='{i*cw:.1f}' y='1' width='{cw:.1f}' height='{h-2}' fill='{fill}' stroke='{color}' stroke-width='1.6'/>")
+        parts.append(
+            f"<rect x='{i*cw:.1f}' y='1' width='{cw:.1f}' height='{h-2}' "
+            f"fill='{fill}' stroke='{color}' stroke-width='1.6'/>"
+        )
     parts.append("</svg>")
     return "".join(parts)
 
 
 def _number_line_svg(max_nl: int, color: str) -> str:
-    w, h = 240, 28
+    w, h = 250, 34
     left_x, right_x = 10, w - 10
     span = right_x - left_x
     parts = [
         f"<svg width='100%' height='{h}' viewBox='0 0 {w} {h}' style='display:block;margin-top:4px;'>",
-        f"<line x1='{left_x}' y1='13' x2='{right_x}' y2='13' stroke='{color}' stroke-width='1.8'/>",
+        f"<line x1='{left_x}' y1='14' x2='{right_x}' y2='14' stroke='{color}' stroke-width='2'/>",
     ]
     for k in range(max_nl + 1):
         x = left_x + (k * span / max(1, max_nl))
-        parts.append(f"<line x1='{x:.1f}' y1='9' x2='{x:.1f}' y2='17' stroke='{color}' stroke-width='1.2'/>")
+        parts.append(f"<line x1='{x:.1f}' y1='9' x2='{x:.1f}' y2='19' stroke='{color}' stroke-width='1.3'/>")
         if max_nl <= 10 or k % 2 == 0:
-            parts.append(f"<text x='{x:.1f}' y='26' text-anchor='middle' font-size='7.5' fill='{color}'>{k}</text>")
+            parts.append(f"<text x='{x:.1f}' y='30' text-anchor='middle' font-size='8' fill='{color}'>{k}</text>")
     parts.append("</svg>")
     return "".join(parts)
 
 
-def _opts_html(options: List[Dict[str, str]], color: str) -> str:
+def _opts_html(options: List[Dict[str, str]]) -> str:
     return "<div class='bottom-row'>" + "".join(
         f"<span class='opt-box'><strong>{o['letter']})</strong> {o['val']}</span>" for o in options
     ) + "</div>"
@@ -94,6 +131,19 @@ def _opts_html(options: List[Dict[str, str]], color: str) -> str:
 
 def _tf_html() -> str:
     return "<div class='bottom-row'><span class='tf-box'>[ ] True</span><span class='tf-box'>[ ] False</span></div>"
+
+
+def _attach_periods_and_answers(pages: List[Dict[str, Any]], seed: int) -> List[Dict[str, Any]]:
+    rng = random.Random(seed)
+    for p in pages:
+        for pr in p["problems"]:
+            if "clock_hour" in pr:
+                period = pr.get("period") or rng.choice(["AM", "PM"])
+                pr["period"] = period
+                base_ans = str(pr.get("answer", "")).strip()
+                if period not in base_ans:
+                    pr["answer"] = f"{base_ans} {period}".strip()
+    return pages
 
 
 def _build_worksheet_html(
@@ -111,7 +161,8 @@ def _build_worksheet_html(
     for p in pages:
         probs = p["problems"]
         rows = max(1, (len(probs) + 1) // 2)
-        row_h = int((p["grid_budget_px"] - (rows - 1) * 6) / rows)
+        budget = max(int(p.get("grid_budget_px", 735)), 735)
+        row_h = int((budget - (rows - 1) * 6) / rows)
 
         tr_rows: List[str] = []
         for i in range(0, len(probs), 2):
@@ -123,34 +174,57 @@ def _build_worksheet_html(
                     continue
 
                 kind = item["kind"]
-                if kind == "clock":
-                    body = f"{_clock_svg(item['clock_hour'], item['clock_minute'], primary)}<div class='bottom-row'>Time: {_box_html(primary, '62px', '24px')}</div>"
-                elif kind == "clock_mcq":
-                    body = f"{_clock_svg(item['clock_hour'], item['clock_minute'], primary, 56)}{_opts_html(item['options'], primary)}"
-                elif kind == "clock_tf":
-                    body = f"{_clock_svg(item['clock_hour'], item['clock_minute'], primary, 56)}<div class='q-sub'>Shown: {item['shown_time']}</div>{_tf_html()}"
+                if "clock_hour" in item:
+                    per = item.get("period", "AM")
+                    ctx = "Morning (AM)" if per == "AM" else "Evening (PM)"
+                    svg = _clock_svg(int(item["clock_hour"]), int(item["clock_minute"]), primary, size=114)
+                    if kind == "clock_mcq":
+                        right_html = (
+                            f"<div class='q-main'>Choose Time</div>"
+                            f"<div class='q-ctx'>{ctx}</div>"
+                            f"{_opts_html(item.get('options', []))}"
+                        )
+                    elif kind == "clock_tf":
+                        shown = item.get("shown_time", f"{item['clock_hour']}:{item['clock_minute']:02d}")
+                        right_html = (
+                            f"<div class='q-main'>Shown: {shown} {per}</div>"
+                            f"<div class='q-ctx'>{ctx}</div>"
+                            f"{_tf_html()}"
+                        )
+                    else:
+                        right_html = (
+                            f"<div class='q-main'>Read Clock</div>"
+                            f"<div class='q-ctx'>{ctx}</div>"
+                            f"<div class='bottom-row'>Time: {_box_html(primary, '86px', '28px')} <span class='ampm-tag'>AM/PM</span></div>"
+                        )
+                    body = (
+                        f"<table class='inner'><tr>"
+                        f"<td class='clock-col'>{svg}</td>"
+                        f"<td class='info-col'>{right_html}</td>"
+                        f"</tr></table>"
+                    )
                 elif kind == "ten_frame":
-                    body = f"{_ten_frame_svg(item['count'], primary)}<div class='bottom-row'>Count: {_box_html(primary, '52px', '24px')}</div>"
+                    body = f"{_ten_frame_svg(item['count'], primary)}<div class='bottom-row'>Count: {_box_html(primary, '58px', '26px')}</div>"
                 elif kind == "ten_frame_mcq":
-                    body = f"{_ten_frame_svg(item['count'], primary, 160, 50)}{_opts_html(item['options'], primary)}"
+                    body = f"{_ten_frame_svg(item['count'], primary, 175, 56)}{_opts_html(item['options'])}"
                 elif kind == "ten_frame_tf":
-                    body = f"{_ten_frame_svg(item['count'], primary, 160, 50)}<div class='q-sub'>Shown: {item['shown']}</div>{_tf_html()}"
+                    body = f"{_ten_frame_svg(item['count'], primary, 175, 56)}<div class='q-sub'>Shown: {item['shown']}</div>{_tf_html()}"
                 elif kind == "fraction":
-                    body = f"{_fraction_svg(item['den'], item['shaded'], primary)}<div class='bottom-row'>Fraction: {_box_html(primary, '56px', '24px')}</div>"
+                    body = f"{_fraction_svg(item['den'], item['shaded'], primary)}<div class='bottom-row'>Fraction: {_box_html(primary, '62px', '26px')}</div>"
                 elif kind == "fraction_mcq":
-                    body = f"{_fraction_svg(item['den'], item['shaded'], primary)}{_opts_html(item['options'], primary)}"
+                    body = f"{_fraction_svg(item['den'], item['shaded'], primary)}{_opts_html(item['options'])}"
                 elif kind == "fraction_tf":
                     body = f"{_fraction_svg(item['den'], item['shaded'], primary)}<div class='q-sub'>Shown: {item['shown']}</div>{_tf_html()}"
                 elif kind == "number_line":
                     body = f"<div class='q-main'>{item['expr']} = {_box_html(primary)}</div>{_number_line_svg(item['max_nl'], primary)}"
                 elif kind == "mcq":
-                    body = f"<div class='q-main'>{item['question']}</div>{_opts_html(item['options'], primary)}"
+                    body = f"<div class='q-main'>{item['question']}</div>{_opts_html(item['options'])}"
                 elif kind == "tf":
                     body = f"<div class='q-main'>{item['question']}</div>{_tf_html()}"
                 elif kind == "cmp":
-                    body = f"<div class='cmp-row'><span>{item['left']}</span>{_box_html(primary, '42px', '30px')}<span>{item['right']}</span></div>"
+                    body = f"<div class='cmp-row'><span>{item['left']}</span>{_box_html(primary, '48px', '32px')}<span>{item['right']}</span></div>"
                 elif kind == "word":
-                    body = f"<div class='q-word'>{item['question']}</div><div class='bottom-row'>Answer: {_box_html(primary, '56px', '24px')}</div>"
+                    body = f"<div class='q-word'>{item['question']}</div><div class='bottom-row'>Answer: {_box_html(primary, '64px', '26px')}</div>"
                 else:
                     left = _box_html(primary) if item.get("left") == "box" else item.get("left", "")
                     right = _box_html(primary) if item.get("right") == "box" else item.get("right", "")
@@ -158,24 +232,26 @@ def _build_worksheet_html(
                     op = "" if item.get("op") == "box" else item.get("op", "+")
                     body = f"<div class='cmp-row'>{left} {op} {right} = {eq}</div>"
 
+                q_pt = max(18, int(p["question_pt"])) if p["grade"] == "K" else int(p["question_pt"])
                 tds.append(
                     f"<td class='cell' style='height:{row_h}px;'>"
                     f"<div class='q-num'>{item['num']}.</div>"
-                    f"<div class='q-body' style='font-size:{p['question_pt']}pt;'>{body}</div>"
+                    f"<div class='q-body' style='font-size:{q_pt}pt;'>{body}</div>"
                     f"</td>"
                 )
             tr_rows.append(f"<tr>{''.join(tds)}</tr>")
 
+        t_pt = max(20, int(p["title_pt"])) if p["grade"] == "K" else int(p["title_pt"])
         sheets.append(
             f"""
             <section class="sheet">
               <table class="hdr">
                 <tr>
                   <td>
-                    <div class="title" style="font-size:{p['title_pt']}pt;">{p['topic']}</div>
+                    <div class="title" style="font-size:{t_pt}pt;">{p['topic']}</div>
                     <div class="sub">Grade {p['grade']} · Set {p['page_num']}</div>
                   </td>
-                  <td class="score">Score: {_box_html(primary, '40px', '22px')} / {len(probs)}</td>
+                  <td class="score">Score: {_box_html(primary, '44px', '24px')} / {len(probs)}</td>
                 </tr>
               </table>
               <table class="meta">
@@ -196,7 +272,8 @@ def _build_worksheet_html(
 
     return f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><style>
-  @page {{ size: 8.5in 11in; margin: 0.3in; }}
+  *, *::before, *::after {{ box-sizing: border-box; }}
+  @page {{ size: 8.5in 11in; margin: 0.26in; }}
   body {{
     margin: 0;
     font-family: "{font_family}", "Comic Neue", Arial, sans-serif;
@@ -204,62 +281,66 @@ def _build_worksheet_html(
     background: #ffffff;
   }}
   .sheet {{
-    width: 7.9in;
-    height: 10.35in;
+    width: 7.98in;
+    height: 10.48in;
     border: {bcfg['width']} {bcfg['style']} {primary};
     border-radius: {bcfg['radius']};
-    padding: 8px 10px 24px 10px;
-    box-sizing: border-box;
+    padding: 8px 11px 25px 11px;
     overflow: hidden;
     page-break-after: always;
     position: relative;
   }}
   .sheet:last-child {{ page-break-after: auto; }}
   .hdr {{ width: 100%; border-bottom: 1.8px solid {primary}; padding-bottom: 3px; margin-bottom: 4px; }}
-  .title {{ font-weight: 800; line-height: 1.05; }}
-  .sub {{ font-size: 9pt; color: {muted}; }}
-  .score {{ text-align: right; vertical-align: middle; font-weight: 700; font-size: 9.5pt; }}
-  .meta {{ width: 100%; font-size: 9.5pt; margin-bottom: 3px; }}
+  .title {{ font-weight: 800; line-height: 1.06; }}
+  .sub {{ font-size: 9.2pt; color: {muted}; }}
+  .score {{ text-align: right; vertical-align: middle; font-weight: 700; font-size: 10pt; }}
+  .meta {{ width: 100%; font-size: 9.8pt; margin-bottom: 3px; }}
   .directions {{
-    font-size: 8.8pt;
+    font-size: 9.2pt;
     font-weight: 700;
-    border-left: 3px solid {primary};
-    padding: 2px 7px;
+    border-left: 3.5px solid {primary};
+    padding: 2px 8px;
     margin-bottom: 5px;
     line-height: 1.25;
   }}
   .grid {{ width: 100%; border-collapse: separate; border-spacing: 6px 6px; }}
   .cell {{
     width: 50%;
-    vertical-align: top;
-    border: 1.5px solid {primary};
+    vertical-align: middle;
+    border: 1.6px solid {primary};
     border-radius: 7px;
     padding: 4px 7px;
-    box-sizing: border-box;
     background: #ffffff;
+    position: relative;
   }}
-  .q-num {{ font-size: 8.8pt; font-weight: 800; color: {muted}; line-height: 1; }}
-  .q-main {{ font-weight: 700; margin-top: 2px; }}
-  .q-sub {{ font-size: 8.8pt; text-align: center; font-weight: 700; }}
-  .q-word {{ font-size: 9.8pt; font-weight: 700; line-height: 1.2; }}
+  .q-num {{ position: absolute; top: 4px; left: 7px; font-size: 9.5pt; font-weight: 800; color: {muted}; line-height: 1; }}
+  .inner {{ width: 100%; border-collapse: collapse; margin-top: 4px; }}
+  .clock-col {{ width: 124px; vertical-align: middle; }}
+  .info-col {{ vertical-align: middle; padding-left: 7px; }}
+  .q-main {{ font-weight: 800; line-height: 1.15; margin-top: 2px; }}
+  .q-ctx {{ font-size: 9.5pt; color: {muted}; margin-top: 2px; }}
+  .q-sub {{ font-size: 9.5pt; text-align: center; font-weight: 700; }}
+  .q-word {{ font-size: 10.5pt; font-weight: 700; line-height: 1.2; }}
   .cmp-row {{ font-weight: 700; margin-top: 8px; text-align: center; }}
-  .bottom-row {{ margin-top: 4px; font-size: 9.2pt; font-weight: 700; text-align: center; }}
+  .bottom-row {{ margin-top: 6px; font-size: 10pt; font-weight: 700; text-align: center; }}
+  .ampm-tag {{ font-size: 8.5pt; font-weight: 800; margin-left: 3px; }}
   .opt-box, .tf-box {{
     display: inline-block;
-    border: 1.3px solid {primary};
+    border: 1.4px solid {primary};
     border-radius: 5px;
-    padding: 1px 6px;
+    padding: 2px 7px;
     margin: 0 3px;
     background: #ffffff;
   }}
   .foot {{
     position: absolute;
-    left: 10px;
-    right: 10px;
+    left: 11px;
+    right: 11px;
     bottom: 6px;
     border-top: 1px solid {muted};
     padding-top: 2px;
-    font-size: 8pt;
+    font-size: 8.2pt;
     color: {muted};
     overflow: hidden;
   }}
@@ -285,7 +366,11 @@ with col_ctrl:
     topics_all = get_grade_topics(grade)
 
     topic_mode = st.radio("Topics", ["All 10 Topics", "Pick Specific"], horizontal=True)
-    selected_topics = topics_all if topic_mode == "All 10 Topics" else st.multiselect("Select Topics", topics_all, default=topics_all[-1:])
+    selected_topics = (
+        topics_all
+        if topic_mode == "All 10 Topics"
+        else st.multiselect("Select Topics", topics_all, default=topics_all[-1:])
+    )
 
     active_topics = selected_topics or topics_all
     valid_sfs = allowed_subformats(active_topics[0])
@@ -306,19 +391,43 @@ with col_ctrl:
 
 with col_prev:
     st.subheader("Live Preview (Page 1)")
-    prev_pages = generate_pages_v6(grade, active_topics, selected_sfs, 1, int(seed))
-    prev_pdf = HTML(string=_build_worksheet_html(prev_pages, store_name, font_family, border_name, ink_saver_bw), base_url=".").write_pdf()
+    prev_pages = _attach_periods_and_answers(
+        generate_pages_v6(grade, active_topics, selected_sfs, 1, int(seed)),
+        int(seed),
+    )
+    prev_pdf = HTML(
+        string=_build_worksheet_html(prev_pages, store_name, font_family, border_name, ink_saver_bw),
+        base_url=".",
+    ).write_pdf()
     st.image(_pdf_page1_png(prev_pdf, dpi=125), use_container_width=True)
 
 if gen_btn:
     with st.spinner(f"Generating {total_pages} single-page sheets..."):
-        pages_data = generate_pages_v6(grade, active_topics, selected_sfs, int(total_pages), int(seed))
-        ws_pdf = HTML(string=_build_worksheet_html(pages_data, store_name, font_family, border_name, ink_saver_bw), base_url=".").write_pdf()
+        pages_data = _attach_periods_and_answers(
+            generate_pages_v6(grade, active_topics, selected_sfs, int(total_pages), int(seed)),
+            int(seed),
+        )
+        ws_pdf = HTML(
+            string=_build_worksheet_html(pages_data, store_name, font_family, border_name, ink_saver_bw),
+            base_url=".",
+        ).write_pdf()
         overlay_pdf = render_overlay_answer_key_pdf(ws_pdf, [p["problems"] for p in pages_data])
 
     st.success(f"Ready: {total_pages} pages (exact 1:1 lock) + {total_pages} overlay answer key pages.")
     c1, c2 = st.columns(2)
     with c1:
-        st.download_button("Download Worksheets PDF", data=ws_pdf, file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_seed{int(seed)}.pdf", mime="application/pdf", use_container_width=True)
+        st.download_button(
+            "Download Worksheets PDF",
+            data=ws_pdf,
+            file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_seed{int(seed)}.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
     with c2:
-        st.download_button("Download Overlay Answer Key PDF", data=overlay_pdf, file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_overlay_key.pdf", mime="application/pdf", use_container_width=True)
+        st.download_button(
+            "Download Overlay Answer Key PDF",
+            data=overlay_pdf,
+            file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_overlay_key.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
