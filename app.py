@@ -1,7 +1,8 @@
 """
-app.py — Worksheet Factory (Apex Edition)
-Controls on top of main + Layout QA + GitHub Sticker Picker + Multi-Topic TPT Batch ZIP.
+app.py — Worksheet Factory (Apex Complete Studio)
+Controls on top + Live QA Verifier + GitHub Stickers + One-Click TPT Pack ZIP (PDF + Cover 1:1 + Listing).
 """
+import base64
 import hashlib
 import io
 import json
@@ -20,8 +21,11 @@ except ImportError:
 import generators
 from github_storage import GitHubStorage, url_to_data_uri
 from models import LayoutConfig, MetaConfig, ThemeConfig, WorksheetContext
+from pack_exporter import build_tpt_pack_zip
+from qa_verifier import verify_problems
+from tpt_copywriter import build_tpt_listing
 
-st.set_page_config(page_title="📝 Worksheet Factory — Apex", page_icon="📝", layout="wide")
+st.set_page_config(page_title="📝 Worksheet Factory — Apex Studio", page_icon="📝", layout="wide")
 
 THEMES = {
     "Classic Blue":  ThemeConfig(primary="#2c5aa0", accent_bg="#e8f0fb", text="#1a1a1a", font_family="Nunito"),
@@ -52,6 +56,9 @@ DIRECTIONS = {
     "Missing Addends":  "Find the missing number to make each equation true.",
     "Word Problems":    "Read each problem carefully. Show your work and write your answer.",
     "Fractions":        "Identify, compare, or add the fractions shown.",
+    "Decimals":         "Add or subtract the decimals. Line up the decimal points carefully.",
+    "Percentages":      "Find each percentage shown.",
+    "Area & Perimeter": "Find the area or perimeter of each rectangle.",
     "Telling Time":     "Look at each clock. Write the time shown.",
     "Place Value":      "Count the base-ten blocks. Write the number shown.",
 }
@@ -105,8 +112,8 @@ def build_context(topic: str, grade: str, difficulty: str, theme_name: str, layo
     )
 
 
-st.title("📝 Worksheet Factory — Apex Edition")
-st.caption("Smart K–5 worksheet studio with Adaptive Difficulty, Layout QA, GitHub Stickers & Multi-Topic TPT Batch ZIP.")
+st.title("📝 Worksheet Factory — Apex Studio")
+st.caption("K–5 Math Worksheet Generator with Automated QA Verifier, 1:1 TPT Cover & Ready-to-Sell Batch Packs.")
 
 st.markdown("##### ⚙️ Settings")
 c1, c2, c3, c4, c5, c6, c7 = st.columns([2.0, 0.9, 1.1, 1.4, 1.7, 1.0, 0.9])
@@ -161,39 +168,38 @@ with st.expander("🧩 GitHub Sticker Asset (Optional)"):
     else:
         uploaded_sticker = st.file_uploader("Or upload local sticker (PNG/SVG/WEBP)", type=["png", "jpg", "jpeg", "svg", "webp"])
         if uploaded_sticker:
-            import base64
             mime = uploaded_sticker.type or "image/png"
             sticker_uri = f"data:{mime};base64,{base64.b64encode(uploaded_sticker.getvalue()).decode()}"
 
 ctx = build_context(
-    topic=topic,
-    grade=grade,
-    difficulty=difficulty,
-    theme_name=theme_name,
-    layout_name=layout_name,
-    n_problems=int(n_problems),
-    use_visual=use_visual,
-    variant=int(st.session_state.variant),
-    sticker_uri=sticker_uri,
-    store_name=store_name.strip() or "Your Store",
-    preview_watermark=preview_watermark,
+    topic=topic, grade=grade, difficulty=difficulty, theme_name=theme_name,
+    layout_name=layout_name, n_problems=int(n_problems), use_visual=use_visual,
+    variant=int(st.session_state.variant), sticker_uri=sticker_uri,
+    store_name=store_name.strip() or "Happy Paws Learning", preview_watermark=preview_watermark,
 )
 
 ctx_json = ctx.model_dump_json()
 worksheet_pdf = render_pdf("worksheet.html", ctx_json)
 answer_pdf = render_pdf("answer_key.html", ctx_json)
 
-qa = generators.layout_qa_report([generators.Problem(**p.model_dump()) for p in ctx.problems], ctx.layout.columns)
+layout_qa = generators.layout_qa_report([generators.Problem(**p.model_dump()) for p in ctx.problems], ctx.layout.columns)
+math_qa = verify_problems([p.model_dump() for p in ctx.problems])
 n_pages = pdf_page_count(worksheet_pdf)
 
-m1, m2, m3, m4 = st.columns(4)
+m1, m2, m3, m4, m5 = st.columns(5)
 m1.metric("Pages", n_pages)
-m2.metric("QA Score", f"{qa['score']}/100")
-m3.metric("Density", qa["status"])
-m4.metric("Problems", len(ctx.problems))
+m2.metric("Layout Score", f"{layout_qa['score']}/100")
+m3.metric("Density", layout_qa["status"])
+m4.metric("Math QA", "PASS" if math_qa["passed"] else f"{math_qa['error_count']} ERR")
+m5.metric("Problems", len(ctx.problems))
 
-if qa["status"] == "Dense / Overflow Risk" or n_pages > 1:
-    st.warning(f"{qa['note']} — แนะนำลดจำนวนข้อ, เปลี่ยนเป็น 3 Columns หรือลดขนาด SVG")
+if not math_qa["passed"]:
+    st.error(f"Math QA พบข้อผิดพลาด {math_qa['error_count']} จุด: {math_qa['errors']}")
+elif math_qa["warning_count"] > 0:
+    st.warning(f"Math QA คำเตือน {math_qa['warning_count']} จุด: {math_qa['warnings']}")
+
+if layout_qa["status"] == "Dense / Overflow Risk" or n_pages > 1:
+    st.warning(f"{layout_qa['note']} — แนะนำลดจำนวนข้อ, เปลี่ยนเป็น 3 Columns หรือลดขนาด SVG")
 
 left, right = st.columns([2.2, 1])
 
@@ -219,30 +225,41 @@ with right:
     st.download_button("📦 Bundle (ZIP)", data=zip_buf.getvalue(), file_name=f"{base}_bundle.zip", mime="application/zip", use_container_width=True)
 
 st.markdown("---")
-st.subheader("🚀 TPT Batch Pack Generator")
+st.subheader("🚀 TPT Complete Pack Studio (PDF + Answer Key + 1:1 Cover + QA + Listing)")
 batch_topics = st.multiselect("Select topics for bundle", TOPICS, default=[topic])
 batch_variants = st.slider("Variants per topic", min_value=1, max_value=5, value=2)
 
-if st.button("⚡ Build Batch ZIP", use_container_width=True) and batch_topics:
-    batch_buf = io.BytesIO()
-    manifest = []
-    with zipfile.ZipFile(batch_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for t in batch_topics:
-            for v in range(1, batch_variants + 1):
-                b_ctx = build_context(
-                    topic=t, grade=grade, difficulty=difficulty, theme_name=theme_name,
-                    layout_name=layout_name, n_problems=int(n_problems), use_visual=use_visual,
-                    variant=v, sticker_uri=sticker_uri, store_name=store_name.strip() or "Your Store",
-                    preview_watermark=preview_watermark,
-                )
-                b_json = b_ctx.model_dump_json()
-                w_pdf = render_pdf("worksheet.html", b_json)
-                a_pdf = render_pdf("answer_key.html", b_json)
-                thumb = pdf_all_pages_png(w_pdf, dpi=130)[0]
-                slug = f"{t.lower().replace(' ', '_')}_g{grade}_v{v:02d}"
-                zf.writestr(f"Worksheets/{slug}_worksheet.pdf", w_pdf)
-                zf.writestr(f"Answer_Keys/{slug}_answer_key.pdf", a_pdf)
-                zf.writestr(f"Thumbnails/{slug}_cover.png", thumb)
-                manifest.append({"topic": t, "grade": grade, "difficulty": difficulty, "variant": v, "slug": slug})
-        zf.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
-    st.download_button("📥 Download Batch Pack (ZIP)", data=batch_buf.getvalue(), file_name=f"tpt_pack_grade{grade}.zip", mime="application/zip", use_container_width=True)
+if batch_topics:
+    with st.expander("📝 Preview TPT Listing Text"):
+        st.text_area(
+            "TPT Listing",
+            value=build_tpt_listing(store_name.strip() or "Happy Paws Learning", grade, difficulty, batch_topics, batch_variants, int(n_problems)),
+            height=220,
+        )
+
+if st.button("⚡ Build Complete TPT Pack ZIP", use_container_width=True) and batch_topics:
+    items = []
+    for t in batch_topics:
+        for v in range(1, batch_variants + 1):
+            b_ctx = build_context(
+                topic=t, grade=grade, difficulty=difficulty, theme_name=theme_name,
+                layout_name=layout_name, n_problems=int(n_problems), use_visual=use_visual,
+                variant=v, sticker_uri=sticker_uri, store_name=store_name.strip() or "Happy Paws Learning",
+                preview_watermark=preview_watermark,
+            )
+            items.append({"topic": t, "variant": v, "ctx": b_ctx})
+
+    with st.spinner("Building PDFs, 1:1 Cover, QA Report & Listing..."):
+        pack_zip = build_tpt_pack_zip(
+            items=items,
+            render_pdf_fn=render_pdf,
+            pdf_to_png_fn=pdf_all_pages_png,
+            store_name=store_name.strip() or "Happy Paws Learning",
+            grade=grade,
+            difficulty=difficulty,
+            topics=batch_topics,
+            variants_per_topic=batch_variants,
+            problems_per_sheet=int(n_problems),
+        )
+    st.success(f"สร้างแพ็กสำเร็จ! รวม {len(items)} ชุด พร้อมปก 1:1, `qa_report.json` และ `TPT_Listing.txt`")
+    st.download_button("📥 Download Complete TPT Pack (ZIP)", data=pack_zip, file_name=f"tpt_complete_pack_grade{grade}.zip", mime="application/zip", use_container_width=True)
