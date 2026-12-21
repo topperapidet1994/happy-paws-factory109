@@ -1,2 +1,2 @@
-# happy-paws-factory109
-Happy Paws Learning Worksheet Generator
+# worksheet-factory
+Happy Paws Learning Worksheet Generator (Enhanced Edition)
