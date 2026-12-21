@@ -20,25 +20,35 @@
     line-height: 1.45;
   }
 
+  {% if meta.watermark_text %}
+  .watermark {
+    position: fixed;
+    top: 42%;
+    left: 12%;
+    font-size: 48pt;
+    font-weight: 700;
+    color: rgba(15, 23, 42, 0.06);
+    transform: rotate(-24deg);
+    pointer-events: none;
+    z-index: 0;
+  }
+  {% endif %}
+
   .header {
     display: flex;
     justify-content: space-between;
-    align-items: flex-end;
+    align-items: center;
     border-bottom: 3.5px solid {{ theme.primary }};
     padding-bottom: 8px;
     margin-bottom: 12px;
+    position: relative;
+    z-index: 1;
   }
-  .title {
-    font-size: 22pt;
-    font-weight: 700;
-    color: {{ theme.primary }};
-    line-height: 1.15;
-  }
-  .subtitle {
-    font-size: 10.5pt;
-    color: #555;
-    margin-top: 2px;
-  }
+  .header-left { display: flex; align-items: center; gap: 12px; }
+  .header-sticker { width: 46px; height: 46px; object-fit: contain; border-radius: 8px; }
+  .title { font-size: 22pt; font-weight: 700; color: {{ theme.primary }}; line-height: 1.15; }
+  .subtitle { font-size: 10.5pt; color: #555; margin-top: 2px; }
+  .badges { display: flex; gap: 6px; align-items: center; }
   .badge {
     background: {{ theme.primary }};
     color: #ffffff;
@@ -47,6 +57,11 @@
     font-size: 10pt;
     font-weight: 700;
     white-space: nowrap;
+  }
+  .badge.diff {
+    background: {{ theme.accent_bg }};
+    color: {{ theme.primary }};
+    border: 1.5px solid {{ theme.primary }};
   }
 
   .student-info {
@@ -71,42 +86,23 @@
     margin-bottom: 16px;
     font-size: 10.5pt;
   }
-  .directions strong {
-    color: {{ theme.primary }};
-  }
+  .directions strong { color: {{ theme.primary }}; }
 
   .problems {
     column-count: {{ layout.columns }};
     column-gap: {{ layout.gap }}px;
     column-rule: 1px dashed #d6d6d6;
   }
-
   .problem {
     break-inside: avoid;
     page-break-inside: avoid;
     margin-bottom: {{ layout.row_gap }}px;
     padding-bottom: 4px;
   }
-
-  .q-row { display: block; }
-
-  .num {
-    display: inline-block;
-    min-width: 22px;
-    font-weight: 700;
-    color: {{ theme.primary }};
-  }
-
+  .num { display: inline-block; min-width: 22px; font-weight: 700; color: {{ theme.primary }}; }
   .q-text { font-weight: 600; }
-
-  .visual {
-    margin: 4px 0 2px 22px;
-    text-align: {{ layout.visual_align }};
-  }
-  .visual svg {
-    max-height: {{ layout.max_svg_height }}px;
-  }
-
+  .visual { margin: 4px 0 2px 22px; text-align: {{ layout.visual_align }}; }
+  .visual svg { max-height: {{ layout.max_svg_height }}px; }
   .work-space { height: {{ layout.work_space }}px; }
 
   .footer {
@@ -124,15 +120,22 @@
 </style>
 </head>
 <body>
+  {% if meta.watermark_text %}<div class="watermark">{{ meta.watermark_text }}</div>{% endif %}
 
   <div class="header">
-    <div>
-      <div class="title">{{ meta.title }}</div>
-      {% if meta.subtitle %}
-      <div class="subtitle">{{ meta.subtitle }}</div>
+    <div class="header-left">
+      {% if meta.header_sticker_uri %}
+      <img class="header-sticker" src="{{ meta.header_sticker_uri }}" alt="sticker">
       {% endif %}
+      <div>
+        <div class="title">{{ meta.title }}</div>
+        {% if meta.subtitle %}<div class="subtitle">{{ meta.subtitle }}</div>{% endif %}
+      </div>
     </div>
-    <div class="badge">{{ meta.badge }}</div>
+    <div class="badges">
+      <div class="badge diff">{{ meta.difficulty_label }}</div>
+      <div class="badge">{{ meta.badge }}</div>
+    </div>
   </div>
 
   {% if meta.show_student_info %}
@@ -144,9 +147,7 @@
   {% endif %}
 
   {% if meta.directions %}
-  <div class="directions">
-    <strong>Directions:</strong> {{ meta.directions }}
-  </div>
+  <div class="directions"><strong>Directions:</strong> {{ meta.directions }}</div>
   {% endif %}
 
   <div class="problems">
@@ -156,13 +157,9 @@
         <span class="num">{{ p.number }}.</span>
         <span class="q-text">{{ p.question }}</span>
       </div>
-
       {% if p.svg and layout.show_visual %}
-      <div class="visual">
-        {{ p.svg | safe }}
-      </div>
+      <div class="visual">{{ p.svg | safe }}</div>
       {% endif %}
-
       {% if layout.work_space > 0 and not p.svg %}
       <div class="work-space"></div>
       {% endif %}
@@ -174,6 +171,5 @@
     <span>{{ meta.footer_left }}</span>
     <span>{{ meta.footer_right }}</span>
   </div>
-
 </body>
 </html>
