@@ -1,6 +1,6 @@
 """
 answer_overlay.py
-สร้างเฉลยแบบเขียนทับลงบนตำแหน่งคำตอบของหน้าใบงาน PDF จริง (Overlay Answer Key)
+เขียนเฉลยทับลงบนตำแหน่งกล่องคำตอบของหน้าใบงาน PDF จริงแบบแม่นยำ
 """
 import io
 from typing import Dict, List, Sequence
@@ -14,12 +14,8 @@ except ImportError:
 def render_overlay_answer_key_pdf(
     worksheet_pdf_bytes: bytes,
     pages_answers: Sequence[List[Dict[str, str]]],
-    ink_color: tuple = (0.82, 0.08, 0.12),
+    ink_color: tuple = (0.78, 0.06, 0.12),
 ) -> bytes:
-    """
-    เขียนคำตอบทับลงบนแต่ละหน้าของ PDF ใบงานจริง
-    pages_answers: list ต่อหน้า -> list ของ dict {"num": "1", "answer": "7", "kind": "eq|mcq|tf|cmp|nl|tf_frame"}
-    """
     if not worksheet_pdf_bytes:
         return b""
 
@@ -31,16 +27,14 @@ def render_overlay_answer_key_pdf(
             ans_list = pages_answers[page_idx]
             rect = page.rect
 
-            # คำนวณตำแหน่งกริด 2 คอลัมน์ x 5 แถว (ปรับอัตโนมัติตามจำนวนข้อ)
-            n_items = max(1, len(ans_list))
             cols = 2
-            rows = (n_items + 1) // 2
+            rows = max(1, (len(ans_list) + 1) // 2)
 
-            margin_x = rect.width * 0.055
-            top_y = rect.height * 0.195
-            bottom_y = rect.height * 0.935
-            gap_x = rect.width * 0.025
-            gap_y = rect.height * 0.012
+            margin_x = rect.width * 0.045
+            top_y = rect.height * 0.165
+            bottom_y = rect.height * 0.945
+            gap_x = rect.width * 0.020
+            gap_y = rect.height * 0.010
 
             cell_w = (rect.width - margin_x * 2 - gap_x) / cols
             cell_h = (bottom_y - top_y - gap_y * max(0, rows - 1)) / rows
@@ -54,24 +48,20 @@ def render_overlay_answer_key_pdf(
                 ans_text = str(item.get("answer", "")).strip()
                 kind = str(item.get("kind", "eq"))
 
-                # ตำแหน่งกล่องคำตอบมุมขวาบน/ล่างของการ์ดแต่ละข้อ
-                if kind == "mcq":
-                    target_pt = _pdfmod.Point(x0 + cell_w * 0.12, y0 + cell_h * 0.84)
-                    label = f"ANS: {ans_text}"
-                elif kind == "tf":
-                    target_pt = _pdfmod.Point(x0 + cell_w * 0.12, y0 + cell_h * 0.84)
-                    label = f"KEY: {ans_text}"
+                if kind in ("mcq", "tf"):
+                    pt = _pdfmod.Point(x0 + cell_w * 0.08, y0 + cell_h * 0.88)
+                    text = f"ANS: {ans_text}"
+                    size = 11.0
+                elif kind == "cmp":
+                    pt = _pdfmod.Point(x0 + cell_w * 0.46, y0 + cell_h * 0.62)
+                    text = ans_text
+                    size = 14.0
                 else:
-                    target_pt = _pdfmod.Point(x0 + cell_w * 0.74, y0 + cell_h * 0.36)
-                    label = ans_text
+                    pt = _pdfmod.Point(x0 + cell_w * 0.72, y0 + cell_h * 0.78)
+                    text = ans_text
+                    size = 12.5
 
-                page.insert_text(
-                    target_pt,
-                    label,
-                    fontsize=13.5,
-                    color=ink_color,
-                    overlay=True,
-                )
+                page.insert_text(pt, text, fontsize=size, color=ink_color, overlay=True)
 
         out = io.BytesIO()
         doc.save(out, garbage=4, deflate=True)
