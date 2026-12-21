@@ -1,6 +1,6 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jump Number Lines + v3 Clocks/Overlay)
+Happy Paws Learning — Worksheet Factory (Single-Line Centered Title + Single-Page Lock + Zero Overlap)
 """
 import math
 import random
@@ -29,6 +29,18 @@ def _box_html(color: str, w: str = "56px", h: str = "28px") -> str:
         f"<span style='display:inline-block;min-width:{w};height:{h};"
         f"border:1.8px solid {color};border-radius:5px;vertical-align:middle;background:#ffffff;'></span>"
     )
+
+
+def _title_font_pt(topic: str, grade: str) -> int:
+    base = 20 if grade == "K" else 18
+    n = len(topic)
+    if n >= 34:
+        return min(base, 14)
+    if n >= 28:
+        return min(base, 16)
+    if n >= 22:
+        return min(base, 18)
+    return base
 
 
 def _clock_svg(hour: int, minute: int, color: str = "#000000", size: int = 128) -> str:
@@ -283,7 +295,7 @@ def _build_worksheet_html(
                 )
             tr_rows.append(f"<tr>{''.join(tds)}</tr>")
 
-        t_pt = max(20, int(p["title_pt"])) if p["grade"] == "K" else int(p["title_pt"])
+        t_pt = _title_font_pt(str(p["topic"]), str(p["grade"]))
         dir_pt = max(14, int(p["question_pt"]) - 3) if p["grade"] == "K" else max(12, int(p["question_pt"]) - 2)
         sheets.append(
             f"""
@@ -342,11 +354,17 @@ def _build_worksheet_html(
     margin-bottom: 8px;
     table-layout: fixed;
   }}
-  .hdr-spacer {{ width: 22%; }}
-  .hdr-center {{ width: 56%; text-align: center; vertical-align: middle; }}
-  .title {{ font-weight: 800; line-height: 1.12; }}
-  .sub {{ font-size: 9.5pt; color: {muted}; margin-top: 2px; }}
-  .score {{ width: 22%; text-align: right; vertical-align: middle; font-weight: 700; font-size: 10.5pt; }}
+  .hdr-spacer {{ width: 12%; }}
+  .hdr-center {{ width: 66%; text-align: center; vertical-align: middle; overflow: hidden; }}
+  .title {{
+    font-weight: 800;
+    line-height: 1.12;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }}
+  .sub {{ font-size: 9.5pt; color: {muted}; margin-top: 2px; white-space: nowrap; }}
+  .score {{ width: 22%; text-align: right; vertical-align: middle; font-weight: 700; font-size: 10.5pt; white-space: nowrap; }}
   .meta {{ width: 100%; font-size: 10pt; margin-bottom: 7px; }}
   .directions {{
     font-weight: 700;
@@ -355,6 +373,9 @@ def _build_worksheet_html(
     margin-bottom: 9px;
     line-height: 1.2;
     background: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }}
   .grid {{ width: 100%; border-collapse: separate; border-spacing: 7px 7px; }}
   .cell {{
