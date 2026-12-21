@@ -18,6 +18,9 @@ def make_watermarked_pdf(
     fontsize: float = 28.0,
 ) -> bytes:
     """ใส่ลายน้ำทแยงมุมซ้ำเป็นตารางบนทุกหน้าของ PDF แล้วคืน bytes ใหม่"""
+    if not pdf_bytes:
+        return b""
+
     doc = _pdfmod.open(stream=pdf_bytes, filetype="pdf")
     try:
         angle_rad = math.radians(-32)
@@ -31,14 +34,14 @@ def make_watermarked_pdf(
             while y < rect.height * 1.35:
                 x = -rect.width * 0.2
                 while x < rect.width * 1.3:
-                    # ใช้ Morph matrix หมุนข้อความรอบจุด (x, y)
-                    m = _pdfmod.Matrix(cos_a, sin_a, -sin_a, cos_a, x, y)
+                    origin = _pdfmod.Point(x, y)
+                    matrix = _pdfmod.Matrix(cos_a, sin_a, -sin_a, cos_a, x, y)
                     page.insert_text(
                         _pdfmod.Point(0, 0),
                         watermark_text,
                         fontsize=fontsize,
                         color=opacity_rgb,
-                        morph=(_pdfmod.Point(x, y), m),
+                        morph=(origin, matrix),
                         overlay=True,
                     )
                     x += step_x
