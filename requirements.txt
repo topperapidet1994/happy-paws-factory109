@@ -1,0 +1,9 @@
+streamlit
+jinja2
+weasyprint
+pymupdf
+matplotlib
+pillow
+numpy
+pydantic
+requests
