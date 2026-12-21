@@ -5,296 +5,163 @@
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   @page {
-    size: Letter portrait;
-    margin: 0.42in;
-    background: #ffffff;
+    size: 8.5in 11in;
+    margin: 0.35in;
   }
   body {
     margin: 0;
     padding: 0;
-    font-family: "KGPrimaryPenmanship", "Comic Neue", "Nunito", Arial, sans-serif;
+    font-family: "Nunito", "Comic Neue", Arial, sans-serif;
     color: #111827;
     background: #ffffff;
   }
-  .sheet {
-    border: 3px double #1f2937;
-    border-radius: 12px;
-    padding: 14px 16px 12px 16px;
-    page-break-after: always;
-    background: #ffffff;
-  }
-  .sheet:last-child { page-break-after: auto; }
-
-  .banner {
-    width: 100%;
-    border-collapse: collapse;
-    border-bottom: 2.5px solid #1f2937;
-    margin-bottom: 8px;
-    padding-bottom: 6px;
-  }
-  .badge {
-    display: inline-block;
-    font-size: 8.5pt;
-    font-weight: 700;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-    border: 1.5px solid #1f2937;
-    border-radius: 999px;
-    padding: 1px 8px;
-    margin-bottom: 3px;
-  }
-  .title { font-weight: 800; line-height: 1.1; margin: 0; }
-  .sub { color: #4b5563; margin-top: 2px; }
-  .score-box {
+  .page {
+    width: 7.8in;
+    height: 10.3in;
     border: 2px solid #1f2937;
     border-radius: 8px;
-    padding: 4px 10px;
-    font-size: 10.5pt;
+    padding: 10px 14px;
+    page-break-after: always;
+    overflow: hidden;
+    position: relative;
+  }
+  .page:last-child { page-break-after: auto; }
+
+  .top-hdr {
+    width: 100%;
+    border-collapse: collapse;
+    border-bottom: 2px solid #1f2937;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+  }
+  .title { font-weight: 800; color: #111827; line-height: 1.1; }
+  .subtitle { font-size: 10pt; color: #4b5563; }
+  .score {
+    border: 1.5px solid #1f2937;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 10pt;
     font-weight: 700;
     white-space: nowrap;
   }
-
-  .meta-line {
+  .meta {
     width: 100%;
     border-collapse: collapse;
-    margin-bottom: 10px;
-    font-size: 10.5pt;
+    font-size: 10pt;
+    margin-bottom: 4px;
+  }
+  .directions {
+    font-size: 9.5pt;
+    color: #374151;
+    margin-bottom: 6px;
+    font-weight: 600;
   }
 
   .grid {
     width: 100%;
     border-collapse: separate;
-    border-spacing: 10px 10px;
+    border-spacing: 8px 5px;
   }
-  .card {
+  .cell {
     width: 50%;
     vertical-align: top;
-    border: 1.5px solid #374151;
-    border-radius: 10px;
-    background: #ffffff;
-    page-break-inside: avoid;
-  }
-  .num-pill {
-    display: inline-block;
-    width: 22px;
-    height: 22px;
-    line-height: 20px;
-    text-align: center;
-    border: 1.8px solid #1f2937;
-    border-radius: 50%;
-    font-size: 9.5pt;
-    font-weight: 800;
-    margin-right: 6px;
-  }
-
-  /* Vertical math */
-  .v-table { margin: 4px auto 0 auto; border-collapse: collapse; text-align: right; }
-  .v-table td { padding: 1px 6px; font-weight: 700; }
-  .v-line td { border-top: 2.5px solid #1f2937; padding-top: 4px; }
-  .ans-slot {
-    display: inline-block;
-    min-width: 48px;
-    height: 28px;
-    border: 1.8px dashed #1f2937;
-    border-radius: 5px;
-    vertical-align: middle;
-  }
-
-  /* Missing box / Compare */
-  .eq-row { text-align: center; margin-top: 10px; font-weight: 700; }
-  .box-blank {
-    display: inline-block;
-    min-width: 44px;
-    padding: 0 6px;
-    border-bottom: 2.5px solid #1f2937;
-    text-align: center;
-  }
-  .cmp-slot {
-    display: inline-block;
-    width: 34px;
-    height: 34px;
-    border: 2px solid #1f2937;
+    border: 1px solid #d1d5db;
     border-radius: 6px;
-    vertical-align: middle;
-    margin: 0 8px;
+    padding: 5px 8px;
+    background: #ffffff;
   }
-
-  /* Ten frame */
-  .tf-table { margin: 6px auto 0 auto; border-collapse: collapse; }
-  .tf-table td {
-    width: 22px;
-    height: 22px;
-    border: 1.6px solid #1f2937;
-    text-align: center;
-    vertical-align: middle;
+  .q-line {
+    font-weight: 700;
+    margin-bottom: 3px;
+    white-space: nowrap;
   }
-  .dot {
-    display: inline-block;
-    width: 13px;
-    height: 13px;
-    border-radius: 50%;
-    background: #1f2937;
-  }
-
-  /* Fraction bar */
-  .frac-table { width: 100%; margin-top: 8px; border-collapse: collapse; }
-  .frac-table td { height: 24px; border: 1.6px solid #1f2937; }
-  .frac-shaded { background: #374151; }
-
-  /* Array grid */
-  .arr-table { margin: 6px auto 0 auto; border-collapse: separate; border-spacing: 5px; }
-  .arr-dot {
-    display: inline-block;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    border: 1.8px solid #1f2937;
-  }
-
-  /* Word problem */
-  .word-txt { font-size: 10.5pt; line-height: 1.35; margin-top: 4px; }
-  .word-ans { margin-top: 8px; font-size: 10.5pt; font-weight: 700; }
-
-  /* MCQ */
-  .mcq-opts { margin-top: 6px; font-size: 10.5pt; }
-  .mcq-opts span { display: inline-block; border: 1.4px solid #1f2937; border-radius: 6px; padding: 2px 8px; margin-right: 6px; }
-
-  .foot {
-    margin-top: 8px;
-    padding-top: 5px;
-    border-top: 1.5px solid #9ca3af;
+  .nl-wrap {
     width: 100%;
+    overflow: hidden;
+  }
+  .nl-ticks {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 7.2pt;
+    color: #374151;
+    text-align: center;
+  }
+  .nl-bar {
+    height: 6px;
+    border-top: 1.5px solid #111827;
+    border-left: 1px solid #111827;
+    border-right: 1px solid #111827;
+    margin-top: 1px;
+  }
+  .foot {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 8px;
+    border-top: 1px solid #9ca3af;
+    padding-top: 4px;
     font-size: 8.5pt;
     color: #4b5563;
+    width: calc(100% - 28px);
   }
-
-  .ak-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-  .ak-table td { border: 1px solid #9ca3af; padding: 4px 7px; font-size: 9.5pt; width: 25%; }
+  .ak-page {
+    width: 7.8in;
+    min-height: 10.3in;
+    border: 2px solid #1f2937;
+    border-radius: 8px;
+    padding: 12px 14px;
+    page-break-before: always;
+  }
+  .ak-grid { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  .ak-grid td { border: 1px solid #d1d5db; padding: 3px 6px; font-size: 9pt; width: 25%; }
 </style>
 </head>
 <body>
 
 {% for page in pages %}
-<div class="sheet">
-  <table class="banner">
+<div class="page">
+  <table class="top-hdr">
     <tr>
       <td>
-        <div class="badge">No Prep Printable · Grade {{ page.grade }}</div>
         <div class="title" style="font-size: {{ page.title_pt }}pt;">{{ page.topic }}</div>
-        <div class="sub" style="font-size: {{ page.sub_pt }}pt;">Set {{ page.page_no }} · Read carefully and show your work.</div>
+        <div class="subtitle">Grade {{ page.grade }} Math Practice · Set {{ page.page_no }}</div>
       </td>
       <td style="text-align:right; vertical-align:top;">
-        <div class="score-box">Score: ____ / {{ page.problems|length }}</div>
+        <div class="score">Score: ____ / {{ page.problems|length }}</div>
       </td>
     </tr>
   </table>
 
-  <table class="meta-line">
+  <table class="meta">
     <tr>
-      <td style="width:66%;">Name: __________________________________</td>
-      <td style="width:34%; text-align:right;">Date: ______________</td>
+      <td style="width:65%;">Name: ___________________________</td>
+      <td style="width:35%; text-align:right;">Date: ____________</td>
     </tr>
   </table>
+
+  <div class="directions">Directions: Solve each problem and write your answer on the blank.</div>
 
   <table class="grid">
     {% for i in range(0, page.problems|length, 2) %}
     <tr>
       {% for p in [page.problems[i], page.problems[i+1] if i + 1 < page.problems|length else None] %}
-      <td class="card" style="padding: {{ page.row_padding_px }}px 11px;">
+      <td class="cell">
         {% if p %}
-          <div><span class="num-pill">{{ p.num }}</span><span style="font-size:9.5pt; color:#4b5563;">{{ p.prompt or '' }}</span></div>
-
-          {% if p.kind == 'vertical' %}
-            <table class="v-table" style="font-size: {{ page.question_pt }}pt;">
-              <tr><td></td><td>{{ p.top }}</td></tr>
-              <tr><td>{{ p.op }}</td><td>{{ p.bottom }}</td></tr>
-              <tr class="v-line"><td></td><td><span class="ans-slot"></span></td></tr>
-            </table>
-
-          {% elif p.kind == 'compare_box' %}
-            <div class="eq-row" style="font-size: {{ page.question_pt }}pt;">
-              {{ p.left }} <span class="cmp-slot"></span> {{ p.right }}
-            </div>
-
-          {% elif p.kind == 'ten_frame' %}
-            {% set rem = p.count %}
-            {% for f in range(p.frames) %}
-              <table class="tf-table">
-                {% for r in range(2) %}
-                <tr>
-                  {% for c in range(5) %}
-                    {% set idx = f * 10 + r * 5 + c %}
-                    <td>{% if idx < p.count %}<span class="dot"></span>{% endif %}</td>
-                  {% endfor %}
-                </tr>
-                {% endfor %}
-              </table>
-            {% endfor %}
-            <div style="text-align:center; margin-top:6px; font-size:11pt;">Answer: <span class="ans-slot"></span></div>
-
-          {% elif p.kind == 'fraction_bar' %}
-            <table class="frac-table">
+          <div class="q-line" style="font-size: {{ page.question_pt }}pt;">
+            {{ p.num }}. {{ p.q or (p.left ~ ' ' ~ p.op ~ ' ' ~ p.right ~ ' = ____') }}
+          </div>
+          {% set max_n = p.max_nl or 10 %}
+          <div class="nl-wrap">
+            <div class="nl-bar"></div>
+            <table class="nl-ticks">
               <tr>
-                {% for s in range(p.den) %}
-                  <td class="{% if s < p.shaded %}frac-shaded{% endif %}"></td>
+                {% for n in range(0, max_n + 1) %}
+                  <td>{{ n }}</td>
                 {% endfor %}
               </tr>
             </table>
-            <div style="text-align:center; margin-top:6px; font-size:11pt;">Fraction: <span class="ans-slot"></span></div>
-
-          {% elif p.kind == 'array_grid' %}
-            <table class="arr-table">
-              {% for r in range(p.rows) %}
-              <tr>
-                {% for c in range(p.cols) %}
-                  <td><span class="arr-dot"></span></td>
-                {% endfor %}
-              </tr>
-              {% endfor %}
-            </table>
-            <div style="text-align:center; margin-top:5px; font-size:11pt;">Total: <span class="ans-slot"></span></div>
-
-          {% elif p.kind == 'number_line' %}
-            <div style="text-align:center; margin-top:6px; font-weight:700; font-size:{{ page.question_pt }}pt;">{{ p.expr }} = <span class="ans-slot"></span></div>
-            <svg width="100%" height="36" viewBox="0 0 260 36">
-              <line x1="14" y1="22" x2="246" y2="22" stroke="#1f2937" stroke-width="2"/>
-              {% for k in range(p.max_nl + 1) %}
-                {% set tx = 14 + (k * 232.0 / p.max_nl) %}
-                <line x1="{{ tx }}" y1="16" x2="{{ tx }}" y2="28" stroke="#1f2937" stroke-width="1.5"/>
-                <text x="{{ tx }}" y="35" text-anchor="middle" font-size="8.5" fill="#111827">{{ k }}</text>
-              {% endfor %}
-            </svg>
-
-          {% elif p.kind == 'clock' %}
-            <div style="text-align:center; margin-top:4px;">
-              <svg width="86" height="86" viewBox="0 0 100 100">
-                <circle cx="50" cy="50" r="44" fill="#fff" stroke="#1f2937" stroke-width="3"/>
-                <circle cx="50" cy="50" r="3.5" fill="#1f2937"/>
-                <line x1="50" y1="50" x2="50" y2="24" stroke="#1f2937" stroke-width="3.5" stroke-linecap="round"
-                      transform="rotate({{ (p.hour % 12) * 30 + p.minute * 0.5 }} 50 50)"/>
-                <line x1="50" y1="50" x2="50" y2="14" stroke="#1f2937" stroke-width="2.2" stroke-linecap="round"
-                      transform="rotate({{ p.minute * 6 }} 50 50)"/>
-              </svg>
-              <div style="font-size:10.5pt; font-weight:700;">Time: <span class="ans-slot"></span></div>
-            </div>
-
-          {% elif p.kind == 'word_box' %}
-            <div class="word-txt">{{ p.text }}</div>
-            <div class="word-ans">Answer: <span class="ans-slot"></span></div>
-
-          {% elif p.kind == 'mcq' %}
-            <div style="font-weight:700; font-size:{{ page.question_pt }}pt; margin-top:4px;">{{ p.expr }} <span class="ans-slot"></span></div>
-            <div class="mcq-opts">
-              {% for letter, val in p.options %}
-                <span><strong>{{ letter }})</strong> {{ val }}</span>
-              {% endfor %}
-            </div>
-
-          {% else %}
-            <div class="eq-row" style="font-size: {{ page.question_pt }}pt;">
-              {{ p.left }} {{ p.op }} {{ p.right }} = {{ p.eq }}
-            </div>
-          {% endif %}
+          </div>
         {% endif %}
       </td>
       {% endfor %}
@@ -304,7 +171,7 @@
 
   <table class="foot">
     <tr>
-      <td>{{ store_name }}</td>
+      <td>{{ store_name }} · Personal &amp; Classroom Use Only</td>
       <td style="text-align:right;">Page {{ page.page_no }} of {{ pages|length }}</td>
     </tr>
   </table>
@@ -312,19 +179,12 @@
 {% endfor %}
 
 {% if include_answer_key %}
-<div class="sheet">
-  <table class="banner">
-    <tr>
-      <td>
-        <div class="title" style="font-size: 18pt;">Answer Key</div>
-        <div class="sub" style="font-size: 10pt;">Grade {{ grade }} · {{ pages|length }} Sets (Numbered from 1)</div>
-      </td>
-      <td style="text-align:right; font-weight:700;">{{ store_name }}</td>
-    </tr>
-  </table>
+<div class="ak-page">
+  <div class="title" style="font-size: 18pt;">Answer Key</div>
+  <div class="subtitle">Grade {{ grade }} · Numbered from 1 per Set</div>
   {% for page in pages %}
-    <div style="font-weight:700; margin-top:8px; font-size:10.5pt;">Set {{ page.page_no }} — {{ page.topic }}</div>
-    <table class="ak-table">
+    <div style="font-weight:700; margin-top:8px; font-size:9.5pt;">Set {{ page.page_no }} — {{ page.topic }}</div>
+    <table class="ak-grid">
       {% for i in range(0, page.problems|length, 4) %}
       <tr>
         {% for j in range(4) %}
