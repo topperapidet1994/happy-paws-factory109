@@ -1,7 +1,7 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory
-(Single-Page Lock + Zero Overlap + In-Box Answer Keys + Crisp PNG Clocks + Picture Shapes/Fruits)
+Happy Paws Learning — Worksheet Factory (Complete)
+(Single-Page Lock + Zero Overlap + In-Box Answer Keys + All Pre-K to Grade 5 Topics)
 """
 import base64
 from functools import lru_cache
@@ -27,6 +27,12 @@ try:
     import pymupdf as _pdfmod
 except ImportError:
     import fitz as _pdfmod
+
+
+def _spec_value(spec: Any, key: str, default: Any) -> Any:
+    if isinstance(spec, dict):
+        return spec.get(key, default)
+    return getattr(spec, key, default)
 
 
 def _eval_expr_text(expr: str) -> int | None:
@@ -357,6 +363,10 @@ def _short_directions(topic: str, kinds_in_page: List[str]) -> str:
         return "Directions: Count the dots in each ten frame."
     if "fraction" in t:
         return "Directions: Write the shaded fraction in the box."
+    if "shape" in t:
+        return "Directions: Identify each shape or count its sides."
+    if "pattern" in t:
+        return "Directions: Find the next item in each pattern."
     return "Directions: Solve each problem and write your answer."
 
 
@@ -527,6 +537,40 @@ def _build_worksheet_html(
                         f"<td style='width:16%;text-align:center;'>{_box_html(primary, '46px', '30px', ans, ans_color)}</td>"
                         f"</tr></table>"
                     )
+                elif kind == "shape_mcq":
+                    body = (
+                        f"<div style='text-align:center;'>{_single_icon_svg(item.get('icon', 'circle'), primary, 42)}</div>"
+                        f"<div class='q-sub'>{item.get('prompt', 'Shape?')}</div>"
+                        f"{_opts_html(item.get('options', []), ans, ans_color)}"
+                    )
+                elif kind == "shape_tf":
+                    body = (
+                        f"<div style='text-align:center;'>{_single_icon_svg(item.get('icon', 'circle'), primary, 42)}</div>"
+                        f"<div class='q-sub'>Shown: {item.get('shown_name', '')}</div>"
+                        f"{_tf_html(ans, ans_color)}"
+                    )
+                elif kind == "pattern_mcq":
+                    seq_html = "".join(_single_icon_svg(ic, primary, 24) for ic in item.get("seq", []))
+                    body = (
+                        f"<div class='cmp-row'>{seq_html} {_box_html(primary, '36px', '26px', '', ans_color)}</div>"
+                        f"{_opts_html(item.get('options', []), ans, ans_color)}"
+                    )
+                elif kind == "pattern_tf":
+                    seq_html = "".join(_single_icon_svg(ic, primary, 24) for ic in item.get("seq", []))
+                    body = (
+                        f"<div class='cmp-row'>{seq_html}</div>"
+                        f"<div class='q-sub'>Next: {str(item.get('shown_icon', '')).title()}</div>"
+                        f"{_tf_html(ans, ans_color)}"
+                    )
+                elif kind == "skip_count":
+                    seq_txt = ", ".join(str(x) for x in item.get("seq", []))
+                    body = f"<div class='q-main'>{seq_txt}, {_box_html(primary, '58px', '28px', ans, ans_color)}</div>"
+                elif kind == "place_value":
+                    body = f"<div class='q-word'>{item.get('prompt', '')}</div><div class='bottom-row'>Tens: {_box_html(primary, '54px', '28px', ans, ans_color)}</div>"
+                elif kind in ("missing_eq", "order_ops"):
+                    body = f"<div class='q-main'>{item.get('expr', '')}</div><div class='bottom-row'>Ans: {_box_html(primary, '62px', '28px', ans, ans_color)}</div>"
+                elif kind in ("rounding", "geo_measure"):
+                    body = f"<div class='q-word'>{item.get('prompt', '')}</div><div class='bottom-row'>{_box_html(primary, '68px', '28px', ans, ans_color)}</div>"
                 elif kind == "ten_frame":
                     body = f"{_ten_frame_svg(item['count'], primary)}<div class='bottom-row'>Count: {_box_html(primary, '60px', '28px', ans, ans_color)}</div>"
                 elif kind == "ten_frame_mcq":
@@ -723,6 +767,7 @@ with col_ctrl:
     ink_saver_bw = st.checkbox("Ink-Saver B&W Mode (All Black & White)", value=True)
     store_name = st.text_input("Store Name", value="Happy Paws Learning")
     seed = st.number_input("Seed", min_value=1, value=20261221, step=1)
+    show_key_preview = st.checkbox("Preview Answer Key (In-Box)", value=False)
 
     gen_btn = st.button(f"Generate {total_pages} Pages + Answer Key", type="primary", use_container_width=True)
 
@@ -734,7 +779,9 @@ with col_prev:
         int(seed),
     )
     prev_pdf = HTML(
-        string=_build_worksheet_html(prev_pages, store_name, font_family, border_name, ink_saver_bw, answer_mode=False),
+        string=_build_worksheet_html(
+            prev_pages, store_name, font_family, border_name, ink_saver_bw, answer_mode=show_key_preview
+        ),
         base_url=".",
     ).write_pdf()
     st.image(_pdf_page1_png(prev_pdf, dpi=125), use_container_width=True)
