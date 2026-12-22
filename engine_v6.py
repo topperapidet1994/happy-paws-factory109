@@ -50,12 +50,12 @@ def _gen_problem(
     t = topic.lower()
     sf = subformat.lower()
 
-    for _ in range(60):
+    for _ in range(80):
         # 1) Ten Frames
         if "ten frame" in t or "ten frame" in sf:
             hi = 5 if grade == "Pre-K" else 10
-            cnt = rng.randint(1, hi)
-            sig = f"tf_grid:{cnt}:{sf}"
+            cnt = ((num - 1) % hi) + 1 if num <= hi else rng.randint(1, hi)
+            sig = f"tf_grid:{num}:{cnt}:{sf}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -81,15 +81,19 @@ def _gen_problem(
 
         # 2) Shapes & Repeating Patterns
         if "shape" in t and ("ident" in t or "sides" in t):
-            icon, name, sides = rng.choice(SHAPE_ITEMS[:4])
-            sig = f"shape:{icon}:{sf}"
+            is_sides = "sides" in t
+            pool_items = SHAPE_ITEMS[:4]
+            icon, name, sides = pool_items[(num - 1) % len(pool_items)]
+            correct_val = str(sides) if is_sides else name
+            pool = ["0", "3", "4", "5"] if is_sides else [x[1] for x in pool_items]
+            sig = f"shape:{num}:{icon}:{sf}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
             if "t/f" in sf:
-                wrong_name = rng.choice([x[1] for x in SHAPE_ITEMS[:4] if x[1] != name])
+                wrong_val = rng.choice([v for v in pool if v != correct_val])
                 is_true = rng.random() < 0.5
-                shown = name if is_true else wrong_name
+                shown = correct_val if is_true else wrong_val
                 return {
                     "num": num,
                     "kind": "shape_tf",
@@ -101,28 +105,35 @@ def _gen_problem(
                 "num": num,
                 "kind": "shape_mcq",
                 "icon": icon,
-                "prompt": "Sides?" if "sides" in t else "Shape?",
-                "options": _mcq(str(sides) if "sides" in t else name, ["3", "4", "5", "0", "Circle", "Triangle", "Square", "Star"], rng),
-                "answer": str(sides) if "sides" in t else name,
+                "prompt": "How many sides?" if is_sides else "Shape?",
+                "options": _mcq(correct_val, pool, rng),
+                "answer": correct_val,
             }
 
         if "pattern" in t:
             a_icon, b_icon = rng.sample(FRUIT_ICONS + ["circle", "square"], 2)
             seq = [a_icon, b_icon, a_icon, b_icon, a_icon]
             ans_icon = b_icon
-            sig = f"pat:{a_icon}:{b_icon}:{sf}"
+            sig = f"pat:{num}:{a_icon}:{b_icon}:{sf}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
             if "t/f" in sf:
                 is_true = rng.random() < 0.5
                 shown = ans_icon if is_true else a_icon
-                return {"num": num, "kind": "pattern_tf", "seq": seq, "shown_icon": shown, "answer": "True" if is_true else "False"}
+                return {
+                    "num": num,
+                    "kind": "pattern_tf",
+                    "seq": seq,
+                    "shown_icon": shown,
+                    "answer": "True" if is_true else "False",
+                }
+            pool = [a_icon.title(), b_icon.title(), "Star", "Circle", "Triangle"]
             return {
                 "num": num,
                 "kind": "pattern_mcq",
                 "seq": seq,
-                "options": _mcq(ans_icon.title(), [a_icon.title(), b_icon.title(), "Star", "Circle"], rng),
+                "options": _mcq(ans_icon.title(), pool, rng),
                 "answer": ans_icon.title(),
             }
 
@@ -131,12 +142,19 @@ def _gen_problem(
             hi = 5 if grade == "Pre-K" else 10
             l_cnt, r_cnt = rng.randint(1, hi), rng.randint(1, hi)
             icon = rng.choice(FRUIT_ICONS + ["circle", "triangle"])
-            sig = f"pcmp:{icon}:{l_cnt}:{r_cnt}"
+            sig = f"pcmp:{num}:{icon}:{l_cnt}:{r_cnt}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
             ans = ">" if l_cnt > r_cnt else ("<" if l_cnt < r_cnt else "=")
-            return {"num": num, "kind": "picture_compare", "icon": icon, "left_count": l_cnt, "right_count": r_cnt, "answer": ans}
+            return {
+                "num": num,
+                "kind": "picture_compare",
+                "icon": icon,
+                "left_count": l_cnt,
+                "right_count": r_cnt,
+                "answer": ans,
+            }
 
         if "picture addition" in t or "picture subtraction" in t or "picture math" in sf:
             is_sub = "subtract" in t
@@ -152,26 +170,48 @@ def _gen_problem(
                 ans = a + b
                 op = "+"
             icon = rng.choice(FRUIT_ICONS)
-            sig = f"pmath:{op}:{icon}:{a}:{b}"
+            sig = f"pmath:{num}:{op}:{icon}:{a}:{b}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
-            return {"num": num, "kind": "picture_math", "icon": icon, "left_count": a, "right_count": b, "op": op, "answer": str(ans)}
+            return {
+                "num": num,
+                "kind": "picture_math",
+                "icon": icon,
+                "left_count": a,
+                "right_count": b,
+                "op": op,
+                "answer": str(ans),
+            }
 
         if "picture counting" in t or "count & true/false" in t or "count box" in sf:
             hi = 5 if grade == "Pre-K" else 10
             cnt = rng.randint(1, hi)
             icon = rng.choice(FRUIT_ICONS + ["circle", "square", "triangle"])
-            sig = f"pcount:{icon}:{cnt}:{sf}"
+            sig = f"pcount:{num}:{icon}:{cnt}:{sf}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
             if "mcq" in sf:
-                return {"num": num, "kind": "picture_count_mcq", "icon": icon, "count": cnt, "options": _mcq(str(cnt), [str(max(1, cnt + d)) for d in (-2, -1, 1, 2)], rng), "answer": str(cnt)}
+                return {
+                    "num": num,
+                    "kind": "picture_count_mcq",
+                    "icon": icon,
+                    "count": cnt,
+                    "options": _mcq(str(cnt), [str(max(1, cnt + d)) for d in (-2, -1, 1, 2)], rng),
+                    "answer": str(cnt),
+                }
             if "t/f" in sf or "true/false" in t:
                 is_true = rng.random() < 0.5
                 shown = cnt if is_true else max(1, cnt + rng.choice([-1, 1, 2]))
-                return {"num": num, "kind": "picture_count_tf", "icon": icon, "count": cnt, "shown": shown, "answer": "True" if is_true else "False"}
+                return {
+                    "num": num,
+                    "kind": "picture_count_tf",
+                    "icon": icon,
+                    "count": cnt,
+                    "shown": shown,
+                    "answer": "True" if is_true else "False",
+                }
             return {"num": num, "kind": "picture_count", "icon": icon, "count": cnt, "answer": str(cnt)}
 
         # 4) Telling Time
@@ -185,16 +225,36 @@ def _gen_problem(
                 minute = rng.choice([0, 15, 30, 45])
             period = rng.choice(["AM", "PM"])
             clean = f"{hour}:{minute:02d}"
-            sig = f"clk:{hour}:{minute}:{period}:{sf}"
+            sig = f"clk:{num}:{hour}:{minute}:{period}:{sf}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
             if "t/f" in sf:
                 is_true = rng.random() < 0.5
                 alt_h = 12 if hour == 1 else hour - 1
-                return {"num": num, "kind": "clock_tf", "clock_hour": hour, "clock_minute": minute, "period": period, "shown_time": clean if is_true else f"{alt_h}:{minute:02d}", "answer": "True" if is_true else "False"}
+                return {
+                    "num": num,
+                    "kind": "clock_tf",
+                    "clock_hour": hour,
+                    "clock_minute": minute,
+                    "period": period,
+                    "shown_time": clean if is_true else f"{alt_h}:{minute:02d}",
+                    "answer": "True" if is_true else "False",
+                }
             if "mcq" in sf:
-                return {"num": num, "kind": "clock_mcq", "clock_hour": hour, "clock_minute": minute, "period": period, "options": _mcq(clean, [f"{hour}:{(minute + 30) % 60:02d}", f"{hour}:60", f"{12 if hour == 1 else hour - 1}:{minute:02d}"], rng), "answer": f"{clean} {period}"}
+                return {
+                    "num": num,
+                    "kind": "clock_mcq",
+                    "clock_hour": hour,
+                    "clock_minute": minute,
+                    "period": period,
+                    "options": _mcq(
+                        clean,
+                        [f"{hour}:{(minute + 30) % 60:02d}", f"{hour}:60", f"{12 if hour == 1 else hour - 1}:{minute:02d}"],
+                        rng,
+                    ),
+                    "answer": f"{clean} {period}",
+                }
             return {"num": num, "kind": "clock_write", "clock_hour": hour, "clock_minute": minute, "period": period, "answer": f"{clean} {period}"}
 
         # 5) Number Lines
@@ -207,12 +267,18 @@ def _gen_problem(
             end_v = max(0, start_v - jump) if is_sub else min(step_max, start_v + jump)
             expr = f"{start_v} - {jump}" if is_sub else f"{start_v} + {jump}"
             ans = end_v
-            sig = f"nl:{expr}:{step_max}"
+            sig = f"nl:{num}:{expr}:{step_max}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
             if "mcq" in sf:
-                return {"num": num, "kind": "mcq", "question": f"Hop: {expr} = ?", "options": _mcq(str(ans), [str(max(0, ans + d)) for d in (-2, -1, 1, 2)], rng), "answer": str(ans)}
+                return {
+                    "num": num,
+                    "kind": "mcq",
+                    "question": f"Hop: {expr} = ?",
+                    "options": _mcq(str(ans), [str(max(0, ans + d)) for d in (-2, -1, 1, 2)], rng),
+                    "answer": str(ans),
+                }
             return {"num": num, "kind": "number_line", "max_nl": step_max, "expr": expr, "answer": str(ans)}
 
         # 6) Fractions
@@ -220,7 +286,7 @@ def _gen_problem(
             den = rng.choice([2, 3, 4, 6, 8] if grade in ("3", "4", "5") else [2, 3, 4])
             shaded = rng.randint(1, den - 1)
             frac = f"{shaded}/{den}"
-            sig = f"frac:{shaded}:{den}:{sf}"
+            sig = f"frac:{num}:{shaded}:{den}:{sf}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -238,7 +304,7 @@ def _gen_problem(
             start = step * rng.randint(1, 4)
             seq = [start, start + step, start + 2 * step]
             ans = start + 3 * step
-            sig = f"skip:{start}:{step}"
+            sig = f"skip:{num}:{start}:{step}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -251,7 +317,7 @@ def _gen_problem(
             val = rng.randint(12, 98) if grade == "1" else rng.randint(120, 989)
             tens = (val // 10) % 10
             ones = val % 10
-            sig = f"pv:{val}:{sf}"
+            sig = f"pv:{num}:{val}:{sf}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -269,9 +335,9 @@ def _gen_problem(
                 a = round(rng.uniform(0.1, 9.9), 1)
                 b = round(rng.uniform(0.1, 9.9), 1)
             else:
-                hi = 10 if grade == "K" else (99 if grade == "1" else 999)
+                hi = 5 if grade == "Pre-K" else (10 if grade == "K" else (99 if grade == "1" else 999))
                 a, b = rng.randint(1, hi), rng.randint(1, hi)
-            sig = f"cmp:{a}:{b}"
+            sig = f"cmp:{num}:{a}:{b}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -288,7 +354,7 @@ def _gen_problem(
             base = rng.choice([10, 100, 1000]) if grade in ("3", "4") else 10
             val = rng.randint(base + 1, base * 9)
             ans = int(round(val / base) * base)
-            sig = f"rnd:{val}:{base}"
+            sig = f"rnd:{num}:{val}:{base}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -304,7 +370,7 @@ def _gen_problem(
             a, b, c = rng.randint(2, 9), rng.randint(2, 6), rng.randint(2, 5)
             expr = f"{a} + {b} x {c}"
             ans = a + b * c
-            sig = f"oop:{expr}"
+            sig = f"oop:{num}:{expr}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -325,7 +391,7 @@ def _gen_problem(
             else:
                 ans = w * h
                 q = f"Area ({w} x {h}):"
-            sig = f"geom:{q}"
+            sig = f"geom:{num}:{q}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -338,7 +404,7 @@ def _gen_problem(
             if "factor" in t or "multiplic" in t or "division" in t:
                 a, b = rng.randint(2, 10), rng.randint(2, 10)
                 prod = a * b
-                sig = f"mf:{a}:{b}"
+                sig = f"mf:{num}:{a}:{b}"
                 if sig in used_sigs:
                     continue
                 used_sigs.add(sig)
@@ -346,7 +412,7 @@ def _gen_problem(
             hi = 5 if grade == "Pre-K" else (10 if grade == "K" else 20)
             a = rng.randint(1, hi - 1)
             b = rng.randint(1, hi - a)
-            sig = f"ma:{a}:{b}"
+            sig = f"ma:{num}:{a}:{b}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -362,7 +428,7 @@ def _gen_problem(
             else:
                 ans = a * b
                 expr = f"{a} x {b}"
-            sig = f"md:{expr}"
+            sig = f"md:{num}:{expr}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -380,7 +446,7 @@ def _gen_problem(
             is_sub = "subtract" in t and a > b
             ans = round(a - b if is_sub else a + b, 1)
             op = "-" if is_sub else "+"
-            sig = f"dec:{a}:{op}:{b}"
+            sig = f"dec:{num}:{a}:{op}:{b}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -396,7 +462,7 @@ def _gen_problem(
                 a, b = b + 2, a
             ans = a - b if is_sub else a + b
             q = f"Sam has {a} apples, gives {b}. Left?" if is_sub else f"Mia has {a} stickers, gets {b}. Total?"
-            sig = f"wp:{q}"
+            sig = f"wp:{num}:{q}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
@@ -405,11 +471,12 @@ def _gen_problem(
             return {"num": num, "kind": "word", "question": q, "answer": str(ans)}
 
         # 17) Standard Add / Subtract fallback with grade-scaled range
-        cap = min(max_num, 20 if grade == "1" else 999)
-        a, b = rng.randint(1, cap), rng.randint(1, max(1, cap // 2))
+        cap = min(max_num, 5 if grade == "Pre-K" else (10 if grade == "K" else (20 if grade == "1" else 999)))
+        a = rng.randint(1, max(2, cap - 1))
+        b = rng.randint(1, max(1, cap - a))
         op = "-" if "subtract" in t and a > b else "+"
         ans = a - b if op == "-" else a + b
-        sig = f"std:{a}:{op}:{b}"
+        sig = f"std:{num}:{a}:{op}:{b}"
         if sig in used_sigs:
             continue
         used_sigs.add(sig)
@@ -420,7 +487,31 @@ def _gen_problem(
             return {"num": num, "kind": "tf", "question": f"{a} {op} {b} = {shown}", "answer": "True" if shown == ans else "False"}
         return {"num": num, "kind": "eq", "left": str(a), "op": op, "right": str(b), "eq": "box", "answer": str(ans)}
 
-    return {"num": num, "kind": "eq", "left": "2", "op": "+", "right": "3", "eq": "box", "answer": "5"}
+    # Topic-aware fallback (never falls back to identical 2 + 3 across the whole page)
+    if "shape" in t:
+        pool_items = SHAPE_ITEMS[:4]
+        icon, name, _ = pool_items[(num - 1) % len(pool_items)]
+        return {
+            "num": num,
+            "kind": "shape_mcq",
+            "icon": icon,
+            "prompt": "Shape?",
+            "options": _mcq(name, [x[1] for x in pool_items], rng),
+            "answer": name,
+        }
+    if "pattern" in t:
+        a_icon, b_icon = FRUIT_ICONS[0], FRUIT_ICONS[1]
+        return {
+            "num": num,
+            "kind": "pattern_mcq",
+            "seq": [a_icon, b_icon, a_icon, b_icon, a_icon],
+            "options": _mcq(b_icon.title(), [a_icon.title(), "Star", "Circle"], rng),
+            "answer": b_icon.title(),
+        }
+    hi = 5 if grade == "Pre-K" else (10 if grade == "K" else 20)
+    a = ((num - 1) % max(1, hi - 1)) + 1
+    b = 1
+    return {"num": num, "kind": "eq", "left": str(a), "op": "+", "right": str(b), "eq": "box", "answer": str(a + b)}
 
 
 def generate_pages_v6(
