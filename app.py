@@ -1,6 +1,6 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jump Number Lines + Crisp PNG Clocks + Overlay Pack)
+Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jump Number Lines + Crisp PNG Clocks + Picture Shapes/Fruits + Overlay Pack)
 """
 import base64
 from functools import lru_cache
@@ -157,6 +157,63 @@ def _clock_img_html(hour: int, minute: int, color: str = "#000000", size: int = 
     )
 
 
+def _single_icon_svg(icon: str, color: str, size: int = 30) -> str:
+    """วาดภาพง่าย ๆ แบบ Ink-Saver B&W (ผลไม้/ไอคอน/รูปทรงเรขาคณิต)"""
+    k = (icon or "apple").lower()
+    if k == "circle":
+        return f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'><circle cx='20' cy='20' r='14' fill='#ffffff' stroke='{color}' stroke-width='2.4'/></svg>"
+    if k == "triangle":
+        return f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'><polygon points='20,6 35,34 5,34' fill='#ffffff' stroke='{color}' stroke-width='2.4'/></svg>"
+    if k == "square":
+        return f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'><rect x='7' y='7' width='26' height='26' fill='#ffffff' stroke='{color}' stroke-width='2.4'/></svg>"
+    if k == "star":
+        return (
+            f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
+            f"<polygon points='20,4 24.8,14.2 36,15.6 27.8,23.4 30,34.5 20,29 10,34.5 12.2,23.4 4,15.6 15.2,14.2' "
+            f"fill='#ffffff' stroke='{color}' stroke-width='2.2'/></svg>"
+        )
+    if k == "heart":
+        return (
+            f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
+            f"<path d='M20 34 C8 25 4 17 9 11 C13 7 18 9 20 13 C22 9 27 7 31 11 C36 17 32 25 20 34 Z' "
+            f"fill='#ffffff' stroke='{color}' stroke-width='2.2'/></svg>"
+        )
+    if k == "orange":
+        return (
+            f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
+            f"<circle cx='20' cy='22' r='13' fill='#ffffff' stroke='{color}' stroke-width='2.4'/>"
+            f"<path d='M20 9 Q24 4 28 7' fill='none' stroke='{color}' stroke-width='2.2'/></svg>"
+        )
+    return (
+        f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
+        f"<path d='M20 13 C13 11 7 16 8 24 C9 31 14 35 18 35 C19.3 35 19.7 34.3 20 34.3 "
+        f"C20.3 34.3 20.7 35 22 35 C26 35 31 31 32 24 C33 16 27 11 20 13 Z' fill='#ffffff' stroke='{color}' stroke-width='2.2'/>"
+        f"<line x1='20' y1='13' x2='21' y2='6' stroke='{color}' stroke-width='2.4'/></svg>"
+    )
+
+
+def _picture_group_html(icon: str, count: int, color: str, cols: int = 5, size: int = 28) -> str:
+    n = max(0, min(int(count), 12))
+    if n >= 10:
+        eff_cols = max(cols, 5)
+        eff_size = min(size, 22)
+    elif n >= 7:
+        eff_cols = max(cols, 4)
+        eff_size = min(size, 25)
+    else:
+        eff_cols = min(cols, max(1, n))
+        eff_size = size
+
+    cells = [
+        f"<td style='padding:1px 2px;text-align:center;'>{_single_icon_svg(icon, color, eff_size)}</td>"
+        for _ in range(n)
+    ]
+    rows: List[str] = []
+    for i in range(0, len(cells), eff_cols):
+        rows.append("<tr>" + "".join(cells[i : i + eff_cols]) + "</tr>")
+    return f"<table style='margin:0 auto;border-collapse:collapse;'>{''.join(rows)}</table>"
+
+
 def _ten_frame_svg(count: int, color: str, w: int = 195, h: int = 72) -> str:
     cw, ch = w / 5.0, h / 2.0
     parts = [
@@ -239,6 +296,16 @@ def _short_directions(topic: str, kind_sample: str) -> str:
         if "tf" in kind_sample:
             return "Directions: Check True or False for each clock."
         return "Directions: Read each clock and write the time."
+    if kind_sample == "picture_compare":
+        return "Directions: Count each group and write >, <, or = in the box."
+    if kind_sample.startswith("picture_count"):
+        if "mcq" in kind_sample:
+            return "Directions: Count the pictures and circle A, B, or C."
+        if "tf" in kind_sample:
+            return "Directions: Check True or False for each picture count."
+        return "Directions: Count the pictures and write the number."
+    if kind_sample == "picture_math":
+        return "Directions: Count the pictures, solve, and write the answer."
     if "ten frame" in t or "count" in t:
         return "Directions: Count the dots in each ten frame."
     if "compare" in t:
@@ -268,6 +335,7 @@ def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: i
                 p["topic"] = f"{topic} ({label})"
 
         for pr in p["problems"]:
+            kind = str(pr.get("kind", ""))
             if "clock_hour" in pr:
                 h_val = int(pr["clock_hour"]) % 12
                 h_disp = 12 if h_val == 0 else h_val
@@ -284,9 +352,35 @@ def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: i
                 period = pr.get("period") or rng.choice(["AM", "PM"])
                 pr["period"] = period
                 clean_time = f"{h_disp}:{m_val:02d}"
-                if pr["kind"] == "clock_tf":
-                    pr["shown_time"] = clean_time
-                pr["answer"] = f"{clean_time} {period}"
+
+                if kind == "clock_tf":
+                    is_true = bool(pr.get("is_true", rng.choice([True, False])))
+                    pr["is_true"] = is_true
+                    if is_true:
+                        pr["shown_time"] = clean_time
+                        pr["answer"] = "True"
+                    else:
+                        alt_h = 12 if h_disp == 1 else h_disp - 1
+                        pr["shown_time"] = f"{alt_h}:{m_val:02d}"
+                        pr["answer"] = "False"
+                else:
+                    pr["answer"] = f"{clean_time} {period}"
+            elif kind == "picture_compare":
+                lc = int(pr.get("left_count", 0))
+                rc = int(pr.get("right_count", 0))
+                pr["answer"] = ">" if lc > rc else ("<" if lc < rc else "=")
+            elif kind == "picture_math":
+                lc = int(pr.get("left_count", 0))
+                rc = int(pr.get("right_count", 0))
+                op = pr.get("op", "+")
+                pr["answer"] = str(lc + rc if op == "+" else lc - rc)
+            elif kind == "picture_count_tf":
+                cnt = int(pr.get("count", 0))
+                is_true = bool(pr.get("is_true", cnt == int(pr.get("shown", cnt))))
+                pr["is_true"] = is_true
+                pr["answer"] = "True" if is_true else "False"
+            elif kind.startswith("picture_count"):
+                pr["answer"] = str(pr.get("count", 0))
     return pages
 
 
@@ -346,6 +440,40 @@ def _build_worksheet_html(
                         f"<table class='inner'><tr>"
                         f"<td class='clock-col'>{img_html}</td>"
                         f"<td class='info-col'>{right_html}</td>"
+                        f"</tr></table>"
+                    )
+                elif kind == "picture_count":
+                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=28)
+                    body = f"{grp}<div class='bottom-row'>Count: {_box_html(primary, '60px', '28px')}</div>"
+                elif kind == "picture_count_mcq":
+                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=26)
+                    body = f"{grp}{_opts_html(item.get('options', []))}"
+                elif kind == "picture_count_tf":
+                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=26)
+                    body = f"{grp}<div class='q-sub'>Shown: {item.get('shown', 0)}</div>{_tf_html()}"
+                elif kind == "picture_compare":
+                    icon = item.get("icon", "star")
+                    l_grp = _picture_group_html(icon, int(item.get("left_count", 0)), primary, cols=3, size=22)
+                    r_grp = _picture_group_html(icon, int(item.get("right_count", 0)), primary, cols=3, size=22)
+                    body = (
+                        f"<table class='inner'><tr>"
+                        f"<td style='width:41%;vertical-align:middle;'>{l_grp}</td>"
+                        f"<td style='width:18%;text-align:center;vertical-align:middle;'>{_box_html(primary, '44px', '32px')}</td>"
+                        f"<td style='width:41%;vertical-align:middle;'>{r_grp}</td>"
+                        f"</tr></table>"
+                    )
+                elif kind == "picture_math":
+                    icon = item.get("icon", "apple")
+                    op = item.get("op", "+")
+                    l_grp = _picture_group_html(icon, int(item.get("left_count", 0)), primary, cols=3, size=20)
+                    r_grp = _picture_group_html(icon, int(item.get("right_count", 0)), primary, cols=3, size=20)
+                    body = (
+                        f"<table class='inner'><tr>"
+                        f"<td style='width:34%;vertical-align:middle;'>{l_grp}</td>"
+                        f"<td style='width:8%;text-align:center;font-weight:800;'>{op}</td>"
+                        f"<td style='width:34%;vertical-align:middle;'>{r_grp}</td>"
+                        f"<td style='width:8%;text-align:center;font-weight:800;'>=</td>"
+                        f"<td style='width:16%;text-align:center;'>{_box_html(primary, '46px', '30px')}</td>"
                         f"</tr></table>"
                     )
                 elif kind == "ten_frame":
@@ -512,6 +640,46 @@ def _build_worksheet_html(
 </style></head><body>{''.join(sheets)}</body></html>"""
 
 
+def _build_tpt_cover_png(
+    grade: str,
+    title: str,
+    pages_count: int,
+    store_name: str = "Happy Paws Learning",
+    size: int = 1200,
+) -> bytes:
+    """สร้างหน้าปก 1:1 ขาว-ดำ/มินิมอลสำหรับโชว์บน TPT"""
+    img = Image.new("RGB", (size, size), (255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    pad = 48
+    draw.rectangle((pad, pad, size - pad, size - pad), outline=(0, 0, 0), width=8)
+    draw.rectangle((pad + 18, pad + 18, size - pad - 18, size - pad - 18), outline=(0, 0, 0), width=3)
+
+    f_badge = _load_clock_font(34)
+    f_title = _load_clock_font(62)
+    f_sub = _load_clock_font(36)
+
+    draw.text((110, 125), "NO PREP PRINTABLE", fill=(0, 0, 0), font=f_badge)
+    draw.text((110, 230), f"Grade {grade} Math", fill=(0, 0, 0), font=f_title)
+
+    wrapped = _split_title_two_lines(title, max_chars_per_line=22)
+    y_t = 340
+    for line in wrapped:
+        draw.text((110, y_t), line, fill=(0, 0, 0), font=f_title)
+        y_t += 82
+
+    clock_uri = _clock_png_data_uri(10, 30, "#000000")
+    raw_clock = base64.b64decode(clock_uri.split(",", 1)[1])
+    c_img = Image.open(io.BytesIO(raw_clock)).convert("RGB").resize((360, 360))
+    img.paste(c_img, ((size - 360) // 2, 545))
+
+    draw.text((110, 960), f"{pages_count} Worksheets + {pages_count} Answer Keys", fill=(0, 0, 0), font=f_sub)
+    draw.text((110, 1025), store_name, fill=(0, 0, 0), font=f_sub)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
 def _merge_pdfs(pdf_list: List[bytes]) -> bytes:
     out = _pdfmod.open()
     try:
@@ -594,12 +762,13 @@ if gen_btn:
         ).write_pdf()
         overlay_pdf = render_overlay_answer_key_pdf(ws_pdf, [p["problems"] for p in pages_data])
         tpt_pack_pdf = _merge_pdfs([ws_pdf, overlay_pdf])
+        cover_png = _build_tpt_cover_png(grade, active_topics[0], int(total_pages), store_name=store_name)
 
     st.success(f"Ready: {total_pages} worksheets + {total_pages} overlay answer key pages.")
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     with c1:
         st.download_button(
-            "Download TPT Pack (WS + Overlay AK)",
+            "Download TPT Pack",
             data=tpt_pack_pdf,
             file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_pack_seed{int(seed)}.pdf",
             mime="application/pdf",
@@ -607,7 +776,7 @@ if gen_btn:
         )
     with c2:
         st.download_button(
-            "Download Worksheets Only",
+            "Worksheets Only",
             data=ws_pdf,
             file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_seed{int(seed)}.pdf",
             mime="application/pdf",
@@ -615,9 +784,17 @@ if gen_btn:
         )
     with c3:
         st.download_button(
-            "Download Overlay Answer Key",
+            "Overlay Answer Key",
             data=overlay_pdf,
             file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_overlay_key.pdf",
             mime="application/pdf",
+            use_container_width=True,
+        )
+    with c4:
+        st.download_button(
+            "TPT Cover (1:1)",
+            data=cover_png,
+            file_name=f"happy_paws_g{grade.lower()}_cover_1x1.png",
+            mime="image/png",
             use_container_width=True,
         )
