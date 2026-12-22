@@ -1,228 +1,222 @@
 """
 engine_v6.py
-เครื่องยนต์สร้างโจทย์ K-5 ที่บังคับให้โจทย์ตรงกับ Topic และ Sub-formats ที่เลือกจริง
+Happy Paws Learning — Worksheet Page & Problem Generator (with Picture Counting, Compare & Math)
 """
+from __future__ import annotations
+
 import random
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence
 
-from curriculum_us_v6 import (
-    allowed_subformats,
-    build_directions,
-    classify_topic,
-    get_grade_spec,
-    get_grade_topics,
-)
+from curriculum_us_v6 import allowed_subformats, get_grade_spec, get_grade_topics
 
-NAMES = ["Mia", "Leo", "Sam", "Zoe", "Max", "Ava", "Ben", "Kai", "Eva", "Eli"]
-ITEMS = ["apples", "pencils", "stars", "blocks", "stickers", "shells", "books", "erasers"]
+PICTURE_ICONS: List[str] = ["apple", "orange", "star", "heart", "circle", "triangle", "square"]
+SHAPE_ICONS: List[str] = ["circle", "triangle", "square"]
+FRUIT_ICONS: List[str] = ["apple", "orange", "star", "heart"]
 
 
-def _bounds(grade: str, topic: str) -> Tuple[int, int]:
+def _is_picture_topic(topic: str) -> bool:
     t = topic.lower()
-    if "to 5" in t or "within 5" in t or "1-5" in t:
-        return (0, 5)
-    if "within 10" in t or "1-10" in t or "make 10" in t:
-        return (0, 10)
-    if "within 20" in t or "to 20" in t:
-        return (0, 20)
-    if "2-digit" in t:
-        return (10, 99)
-    if "3-digit" in t:
-        return (100, 899)
-    return {"Pre-K": (0, 5), "K": (0, 10), "1": (1, 20), "2": (10, 99), "3": (12, 199), "4": (25, 499), "5": (50, 999)}.get(grade, (0, 10))
+    return any(k in t for k in ("count", "compare", "picture", "shape", "fruit", "ten frame"))
 
 
-def _build_problem(grade: str, topic: str, sf: str, rng: random.Random) -> Dict[str, Any]:
-    mode = classify_topic(topic)
-    lo, hi = _bounds(grade, topic)
+def _make_options(correct: str, candidates: List[str], rng: random.Random) -> List[Dict[str, str]]:
+    pool: List[str] = []
+    for c in candidates:
+        if c != correct and c not in pool:
+            pool.append(c)
+    rng.shuffle(pool)
+    picked = [correct] + pool[:2]
+    rng.shuffle(picked)
+    letters = ["A", "B", "C"]
+    return [{"letter": letters[i], "val": picked[i]} for i in range(len(picked))]
 
-    if mode == "clock":
-        hour = rng.randint(1, 12)
-        minute = 0 if grade in ("Pre-K", "K") else (rng.choice([0, 30]) if grade == "1" else rng.choice([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]))
-        ans = f"{hour}:{minute:02d}"
-        if sf == "clock_mcq":
-            w1 = f"{(hour % 12) + 1}:{minute:02d}"
-            w2 = f"{hour}:{(minute + 30 if grade in ('Pre-K', 'K', '1') else (minute + 15) % 60):02d}"
-            opts = [ans, w1, w2]
-            rng.shuffle(opts)
-            letters = ["A", "B", "C"]
-            return {"kind": "clock_mcq", "clock_hour": hour, "clock_minute": minute, "options": [{"letter": l, "val": v} for l, v in zip(letters, opts)], "answer": f"{letters[opts.index(ans)]} ({ans})"}
-        if sf == "clock_tf":
-            is_t = rng.choice([True, False])
-            shown = ans if is_t else f"{(hour % 12) + 1}:{minute:02d}"
-            return {"kind": "clock_tf", "clock_hour": hour, "clock_minute": minute, "shown_time": shown, "answer": "True" if is_t else "False"}
-        return {"kind": "clock", "clock_hour": hour, "clock_minute": minute, "answer": ans}
 
-    if mode == "ten_frame":
-        cap = 5 if grade == "Pre-K" else min(10, max(5, hi))
-        cnt = rng.randint(1, cap)
-        if sf == "ten_frame_mcq":
-            vals = sorted({cnt, max(1, cnt - 1), min(cap, cnt + 1)})
-            while len(vals) < 3:
-                vals.append((cnt + len(vals)) % cap + 1)
-            rng.shuffle(vals)
-            letters = ["A", "B", "C"]
-            return {"kind": "ten_frame_mcq", "count": cnt, "options": [{"letter": l, "val": str(v)} for l, v in zip(letters, vals[:3])], "answer": f"{letters[vals[:3].index(cnt)]} ({cnt})"}
-        if sf == "ten_frame_tf":
-            is_t = rng.choice([True, False])
-            shown = cnt if is_t else (cnt + 1 if cnt < cap else cnt - 1)
-            return {"kind": "ten_frame_tf", "count": cnt, "shown": shown, "answer": "True" if is_t else "False"}
-        return {"kind": "ten_frame", "count": cnt, "answer": str(cnt)}
-
-    if mode == "fraction":
-        den = rng.choice([4, 5, 6, 8, 10])
-        num = rng.randint(1, den - 1)
-        ans = f"{num}/{den}"
-        if sf == "fraction_mcq":
-            opts = [ans, f"{min(den-1, num+1)}/{den}", f"{max(1, num-1)}/{den}"]
-            rng.shuffle(opts)
-            letters = ["A", "B", "C"]
-            return {"kind": "fraction_mcq", "den": den, "shaded": num, "options": [{"letter": l, "val": v} for l, v in zip(letters, opts)], "answer": f"{letters[opts.index(ans)]} ({ans})"}
-        if sf == "fraction_tf":
-            is_t = rng.choice([True, False])
-            shown = ans if is_t else f"{min(den-1, num+1)}/{den}"
-            return {"kind": "fraction_tf", "den": den, "shaded": num, "shown": shown, "answer": "True" if is_t else "False"}
-        return {"kind": "fraction", "den": den, "shaded": num, "answer": ans}
-
-    if mode == "place_value":
-        tens = rng.randint(1, 9)
-        ones = rng.randint(0, 9)
-        huns = rng.randint(1, 9) if grade in ("2", "3", "4", "5") else 0
-        val = huns * 100 + tens * 10 + ones
-        if sf == "pv_missing" and huns > 0:
-            return {"kind": "eq", "left": f"{huns*100} +", "op": "box", "right": f"+ {ones}", "eq": str(val), "answer": str(tens*10)}
-        if sf == "pv_mcq":
-            ans = str(val)
-            opts = [ans, str(val + 10), str(max(1, val - 10))]
-            rng.shuffle(opts)
-            letters = ["A", "B", "C"]
-            prompt = f"{huns*100} + {tens*10} + {ones}" if huns > 0 else f"{tens} tens + {ones} ones"
-            return {"kind": "mcq", "question": prompt, "options": [{"letter": l, "val": v} for l, v in zip(letters, opts)], "answer": f"{letters[opts.index(ans)]} ({ans})"}
-        prompt = f"{huns*100} + {tens*10} + {ones} =" if huns > 0 else f"{tens} tens + {ones} ones ="
-        return {"kind": "eq", "left": prompt, "op": "", "right": "", "eq": "box", "answer": str(val)}
-
+def _gen_picture_problem(
+    grade: str,
+    topic: str,
+    subformat: str,
+    num: int,
+    rng: random.Random,
+    used_sigs: set[str],
+) -> Dict[str, Any]:
+    grade_max = {"Pre-K": 5, "K": 10, "1": 12, "2": 15, "3": 18, "4": 20, "5": 20}.get(grade, 10)
     t_low = topic.lower()
-    if "subtract" in t_low or "subtrahend" in t_low:
-        res = rng.randint(lo, hi)
-        b = rng.randint(0, max(0, hi - res))
-        a = min(hi, res + b)
-        op, ans = "−", a - b
-    elif "mult" in t_low or "factor" in t_low or "array" in t_low or "volume" in t_low:
-        cap = 5 if grade in ("Pre-K", "K", "1") else 12
-        a, b = rng.randint(1, cap), rng.randint(1, cap)
-        op, ans = "×", a * b
-    elif "div" in t_low or "quotient" in t_low:
-        cap = 6 if grade in ("Pre-K", "K", "1", "2", "3") else 12
-        b, ans = rng.randint(1, cap), rng.randint(1, cap)
-        a = b * ans
-        op = "÷"
-    else:
-        a = rng.randint(lo, hi)
-        b = rng.randint(0, max(0, hi - a))
-        op, ans = "+", a + b
+    sf_low = subformat.lower()
 
-    if mode == "compare":
-        other = max(0, ans + rng.choice([-2, -1, 0, 1, 2]))
-        sym = "=" if ans == other else (">" if ans > other else "<")
-        if sf == "compare_mcq":
-            opts = ["<", "=", ">"]
-            return {"kind": "mcq", "question": f"{a} {op} {b}  ?  {other}", "options": [{"letter": l, "val": v} for l, v in zip(["A", "B", "C"], opts)], "answer": f"{['A','B','C'][opts.index(sym)]} ({sym})"}
-        if sf == "compare_tf":
-            shown_sym = rng.choice(["<", "=", ">"])
-            return {"kind": "tf", "question": f"{a} {op} {b} {shown_sym} {other}", "answer": "True" if shown_sym == sym else "False"}
-        return {"kind": "cmp", "left": f"{a} {op} {b}", "right": str(other), "answer": sym}
+    pool_icons = SHAPE_ICONS if "shape" in t_low or "shape" in sf_low else PICTURE_ICONS
 
-    if mode == "word":
-        name = rng.choice(NAMES)
-        item = rng.choice(ITEMS)
-        verb = "gives away" if op == "−" else "gets"
-        q = f"{name} has {a} {item} and {verb} {b}."
-        if sf == "word_mcq":
-            opts = [str(ans), str(ans + 1), str(max(0, ans - 1))]
-            rng.shuffle(opts)
-            letters = ["A", "B", "C"]
-            return {"kind": "mcq", "question": q, "options": [{"letter": l, "val": v} for l, v in zip(letters, opts)], "answer": f"{letters[opts.index(str(ans))]} ({ans})"}
-        return {"kind": "word", "question": q, "answer": str(ans)}
+    for _ in range(40):
+        icon = rng.choice(pool_icons)
 
-    if sf == "number_line_jump" and hi <= 20 and op in ("+", "−"):
-        max_nl = 10 if hi <= 10 else 20
-        start_v = min(max_nl, max(0, a))
-        jump_v = min(max_nl - start_v if op == "+" else start_v, max(0, b))
-        end_v = start_v + jump_v if op == "+" else start_v - jump_v
-        return {"kind": "number_line", "max_nl": max_nl, "expr": f"{start_v} {op} {jump_v}", "answer": str(end_v)}
-    if sf == "missing_first" and op == "+":
-        return {"kind": "eq", "left": "box", "op": "+", "right": str(b), "eq": str(ans), "answer": str(a)}
-    if sf == "missing_middle" and op == "+":
-        return {"kind": "eq", "left": str(a), "op": "+", "right": "box", "eq": str(ans), "answer": str(b)}
-    if sf == "tf_bottom":
-        is_t = rng.choice([True, False])
-        shown = ans if is_t else max(0, ans + rng.choice([-1, 1, 2]))
-        if not is_t and shown == ans:
-            shown = ans + 1
-        return {"kind": "tf", "question": f"{a} {op} {b} = {shown}", "answer": "True" if is_t else "False"}
-    if sf == "mcq_bottom":
-        opts = [str(ans), str(ans + 1), str(max(0, ans - 1))]
-        rng.shuffle(opts)
-        letters = ["A", "B", "C"]
-        return {"kind": "mcq", "question": f"{a} {op} {b} = ?", "options": [{"letter": l, "val": v} for l, v in zip(letters, opts)], "answer": f"{letters[opts.index(str(ans))]} ({ans})"}
-    return {"kind": "eq", "left": str(a), "op": op, "right": str(b), "eq": "box", "answer": str(ans)}
+        if "compare" in t_low or "more" in sf_low or "less" in sf_low or "cmp" in sf_low:
+            left_c = rng.randint(1, min(10, grade_max))
+            right_c = rng.randint(1, min(10, grade_max))
+            if rng.random() < 0.2:
+                right_c = left_c
+            sig = f"pic_cmp:{icon}:{left_c}:{right_c}"
+            if sig in used_sigs:
+                continue
+            used_sigs.add(sig)
+            sym = ">" if left_c > right_c else ("<" if left_c < right_c else "=")
+            return {
+                "num": num,
+                "kind": "picture_compare",
+                "icon": icon,
+                "left_count": left_c,
+                "right_count": right_c,
+                "answer": sym,
+            }
+
+        if "add" in sf_low or "sub" in sf_low or "math" in sf_low or ("count" not in sf_low and "frame" not in sf_low and rng.random() < 0.25):
+            op = "+" if (grade in ("Pre-K", "K") or rng.random() < 0.65) else "-"
+            if op == "+":
+                a = rng.randint(1, max(2, grade_max // 2))
+                b = rng.randint(1, max(2, min(6, grade_max - a)))
+                ans = a + b
+            else:
+                a = rng.randint(2, min(12, grade_max))
+                b = rng.randint(1, a - 1)
+                ans = a - b
+            sig = f"pic_math:{icon}:{a}:{op}:{b}"
+            if sig in used_sigs:
+                continue
+            used_sigs.add(sig)
+            return {
+                "num": num,
+                "kind": "picture_math",
+                "icon": icon,
+                "left_count": a,
+                "right_count": b,
+                "op": op,
+                "answer": str(ans),
+            }
+
+        count = rng.randint(1, min(12, grade_max))
+        sig = f"pic_count:{subformat}:{icon}:{count}"
+        if sig in used_sigs:
+            continue
+        used_sigs.add(sig)
+
+        if "mcq" in sf_low:
+            cands = [str(max(0, count + d)) for d in (-2, -1, 1, 2, 3)]
+            return {
+                "num": num,
+                "kind": "picture_count_mcq",
+                "icon": icon,
+                "count": count,
+                "options": _make_options(str(count), cands, rng),
+                "answer": str(count),
+            }
+        if "tf" in sf_low:
+            is_true = rng.random() < 0.5
+            shown = count if is_true else max(1, count + rng.choice([-1, 1, 2]))
+            return {
+                "num": num,
+                "kind": "picture_count_tf",
+                "icon": icon,
+                "count": count,
+                "shown": shown,
+                "is_true": is_true,
+                "answer": "True" if is_true else "False",
+            }
+        return {
+            "num": num,
+            "kind": "picture_count",
+            "icon": icon,
+            "count": count,
+            "answer": str(count),
+        }
+
+    return {"num": num, "kind": "picture_count", "icon": "apple", "count": 3, "answer": "3"}
+
+
+def _gen_clock_problem(num: int, rng: random.Random, used_sigs: set[str]) -> Dict[str, Any]:
+    for _ in range(30):
+        hour = rng.randint(1, 12)
+        minute = rng.choice([0, 30])
+        period = rng.choice(["AM", "PM"])
+        sig = f"clock:{hour}:{minute}:{period}"
+        if sig in used_sigs:
+            continue
+        used_sigs.add(sig)
+        return {
+            "num": num,
+            "kind": "clock_write",
+            "clock_hour": hour,
+            "clock_minute": minute,
+            "period": period,
+            "answer": f"{hour}:{minute:02d} {period}",
+        }
+    return {
+        "num": num,
+        "kind": "clock_write",
+        "clock_hour": 3,
+        "clock_minute": 0,
+        "period": "AM",
+        "answer": "3:00 AM",
+    }
+
+
+def _gen_math_problem(grade: str, topic: str, subformat: str, num: int, rng: random.Random, used_sigs: set[str]) -> Dict[str, Any]:
+    if _is_picture_topic(topic):
+        return _gen_picture_problem(grade, topic, subformat, num, rng, used_sigs)
+    if "time" in topic.lower() or "clock" in topic.lower():
+        return _gen_clock_problem(num, rng, used_sigs)
+
+    cap = {"Pre-K": 10, "K": 20, "1": 30, "2": 100, "3": 500, "4": 999, "5": 9999}.get(grade, 50)
+    for _ in range(30):
+        a = rng.randint(1, cap)
+        b = rng.randint(1, cap)
+        op = "-" if "sub" in topic.lower() and a > b else "+"
+        ans = a + b if op == "+" else a - b
+        sig = f"eq:{a}:{op}:{b}"
+        if sig in used_sigs:
+            continue
+        used_sigs.add(sig)
+        return {
+            "num": num,
+            "kind": "eq",
+            "left": str(a),
+            "op": op,
+            "right": str(b),
+            "eq": "box",
+            "answer": str(ans),
+        }
+    return {"num": num, "kind": "eq", "left": "2", "op": "+", "right": "3", "eq": "box", "answer": "5"}
 
 
 def generate_pages_v6(
     grade: str,
-    topics: List[str],
-    subformat_override: List[str] | None,
+    topics: Sequence[str],
+    subformats: Optional[Sequence[str]],
     total_pages: int,
     seed: int,
 ) -> List[Dict[str, Any]]:
     rng = random.Random(seed)
     spec = get_grade_spec(grade)
-    topic_pool = topics or get_grade_topics(grade)
-    seen_global: Set[str] = set()
+    all_topics = list(topics) if topics else get_grade_topics(grade)
+    probs_per_page = int(spec.get("problems_per_page", 10))
+    question_pt = int(spec.get("question_pt", 16))
+
     pages: List[Dict[str, Any]] = []
-
-    for page_num in range(1, total_pages + 1):
-        topic = topic_pool[(page_num - 1) % len(topic_pool)]
+    for p_idx in range(total_pages):
+        topic = all_topics[p_idx % len(all_topics)]
         valid_sfs = allowed_subformats(topic)
-        sf_pool = [s for s in (subformat_override or valid_sfs) if s in valid_sfs] or valid_sfs
-        directions = build_directions(topic, sf_pool)
+        sf_pool = [s for s in (subformats or []) if s in valid_sfs] or valid_sfs
+        subformat = sf_pool[p_idx % len(sf_pool)]
 
-        seen_in_page: Set[str] = set()
-        problems: List[Dict[str, Any]] = []
-
-        for idx in range(spec.problems_per_page):
-            chosen: Dict[str, Any] | None = None
-            for _ in range(140):
-                sf = sf_pool[(idx + page_num) % len(sf_pool)] if rng.random() < 0.4 else rng.choice(sf_pool)
-                prob = _build_problem(grade, topic, sf, rng)
-                sig = f"{prob['kind']}:{prob.get('clock_hour','')}:{prob.get('clock_minute','')}:{prob.get('count','')}:{prob.get('question','')}:{prob.get('expr','')}:{prob.get('left','')}:{prob.get('answer','')}"
-                if sig not in seen_in_page and sig not in seen_global:
-                    seen_in_page.add(sig)
-                    seen_global.add(sig)
-                    chosen = prob
-                    break
-            if chosen is None:
-                for attempt in range(200):
-                    sf = rng.choice(sf_pool)
-                    prob = _build_problem(grade, topic, sf, rng)
-                    sig = f"{prob['kind']}:{prob.get('clock_hour','')}:{prob.get('clock_minute','')}:{prob.get('count','')}:{prob.get('question','')}:{prob.get('expr','')}:{prob.get('left','')}:{prob.get('answer','')}"
-                    if sig not in seen_in_page or attempt > 160:
-                        seen_in_page.add(sig)
-                        chosen = prob
-                        break
-            assert chosen is not None
-            chosen["num"] = str(idx + 1)
-            problems.append(chosen)
-
-        pages.append({
-            "page_num": page_num,
-            "grade": grade,
-            "topic": topic,
-            "directions": directions,
-            "title_pt": spec.title_pt,
-            "question_pt": spec.question_pt,
-            "grid_budget_px": spec.grid_budget_px,
-            "problems": problems,
-        })
-
+        used_sigs: set[str] = set()
+        problems = [
+            _gen_math_problem(grade, topic, subformat, q_idx + 1, rng, used_sigs)
+            for q_idx in range(probs_per_page)
+        ]
+        pages.append(
+            {
+                "page_num": p_idx + 1,
+                "grade": grade,
+                "topic": topic,
+                "question_pt": question_pt,
+                "problems": problems,
+            }
+        )
     return pages
