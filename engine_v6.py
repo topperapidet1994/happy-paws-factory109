@@ -14,6 +14,12 @@ SHAPE_ICONS: List[str] = ["circle", "triangle", "square"]
 FRUIT_ICONS: List[str] = ["apple", "orange", "star", "heart"]
 
 
+def _spec_value(spec: Any, key: str, default: Any) -> Any:
+    if isinstance(spec, dict):
+        return spec.get(key, default)
+    return getattr(spec, key, default)
+
+
 def _is_picture_topic(topic: str) -> bool:
     t = topic.lower()
     return any(k in t for k in ("count", "compare", "picture", "shape", "fruit", "ten frame"))
@@ -67,7 +73,12 @@ def _gen_picture_problem(
                 "answer": sym,
             }
 
-        if "add" in sf_low or "sub" in sf_low or "math" in sf_low or ("count" not in sf_low and "frame" not in sf_low and rng.random() < 0.25):
+        if (
+            "add" in sf_low
+            or "sub" in sf_low
+            or "math" in sf_low
+            or ("count" not in sf_low and "frame" not in sf_low and rng.random() < 0.25)
+        ):
             op = "+" if (grade in ("Pre-K", "K") or rng.random() < 0.65) else "-"
             if op == "+":
                 a = rng.randint(1, max(2, grade_max // 2))
@@ -157,7 +168,14 @@ def _gen_clock_problem(num: int, rng: random.Random, used_sigs: set[str]) -> Dic
     }
 
 
-def _gen_math_problem(grade: str, topic: str, subformat: str, num: int, rng: random.Random, used_sigs: set[str]) -> Dict[str, Any]:
+def _gen_math_problem(
+    grade: str,
+    topic: str,
+    subformat: str,
+    num: int,
+    rng: random.Random,
+    used_sigs: set[str],
+) -> Dict[str, Any]:
     if _is_picture_topic(topic):
         return _gen_picture_problem(grade, topic, subformat, num, rng, used_sigs)
     if "time" in topic.lower() or "clock" in topic.lower():
@@ -195,8 +213,8 @@ def generate_pages_v6(
     rng = random.Random(seed)
     spec = get_grade_spec(grade)
     all_topics = list(topics) if topics else get_grade_topics(grade)
-    probs_per_page = int(spec.get("problems_per_page", 10))
-    question_pt = int(spec.get("question_pt", 16))
+    probs_per_page = int(_spec_value(spec, "problems_per_page", 10))
+    question_pt = int(_spec_value(spec, "question_pt", 16))
 
     pages: List[Dict[str, Any]] = []
     for p_idx in range(total_pages):
