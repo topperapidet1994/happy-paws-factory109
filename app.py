@@ -325,6 +325,31 @@ def _opts_html(
     return "<div class='bottom-row'>" + "".join(parts) + "</div>"
 
 
+def _icon_opts_html(
+    options: List[Dict[str, str]],
+    ans_icon: str = "",
+    color: str = "#000000",
+    ans_color: str = "#b91c1c",
+) -> str:
+    ans_clean = (ans_icon or "").strip().lower()
+    parts: List[str] = []
+    for o in options:
+        letter = str(o.get("letter", "")).strip()
+        icon = str(o.get("icon", "")).strip().lower()
+        is_hit = bool(ans_clean) and icon == ans_clean
+        style = (
+            f"border:2.2px solid {ans_color};border-radius:999px;background:#fff5f5;color:{ans_color};font-weight:800;"
+            if is_hit
+            else ""
+        )
+        svg = _single_icon_svg(icon, ans_color if is_hit else color, 24)
+        parts.append(
+            f"<span class='opt-box' style='{style}display:inline-flex;align-items:center;gap:4px;'>"
+            f"<strong>{letter})</strong> {svg}</span>"
+        )
+    return "<div class='bottom-row'>" + "".join(parts) + "</div>"
+
+
 def _tf_html(ans_val: str = "", ans_color: str = "#b91c1c") -> str:
     norm = ans_val.strip().lower()
     t_mark = "✓" if norm == "true" else " "
@@ -366,7 +391,9 @@ def _short_directions(topic: str, kinds_in_page: List[str]) -> str:
     if "shape" in t:
         return "Directions: Identify each shape or count its sides."
     if "pattern" in t:
-        return "Directions: Find the next item in each pattern."
+        if uniq == {"pattern_tf"}:
+            return "Directions: Look at the pattern and check True or False."
+        return "Directions: Circle the picture that comes next in each pattern."
     return "Directions: Solve each problem and write your answer."
 
 
@@ -550,16 +577,19 @@ def _build_worksheet_html(
                         f"{_tf_html(ans, ans_color)}"
                     )
                 elif kind == "pattern_mcq":
-                    seq_html = "".join(_single_icon_svg(ic, primary, 24) for ic in item.get("seq", []))
+                    seq_html = "".join(_single_icon_svg(ic, primary, 26) for ic in item.get("seq", []))
+                    ans_ic = str(item.get("answer_icon", ans)) if answer_mode else ""
                     body = (
-                        f"<div class='cmp-row'>{seq_html} {_box_html(primary, '36px', '26px', '', ans_color)}</div>"
-                        f"{_opts_html(item.get('options', []), ans, ans_color)}"
+                        f"<div class='cmp-row'>{seq_html} {_box_html(primary, '38px', '30px', '', ans_color)}</div>"
+                        f"{_icon_opts_html(item.get('options', []), ans_ic, primary, ans_color)}"
                     )
                 elif kind == "pattern_tf":
-                    seq_html = "".join(_single_icon_svg(ic, primary, 24) for ic in item.get("seq", []))
+                    seq_html = "".join(_single_icon_svg(ic, primary, 26) for ic in item.get("seq", []))
+                    shown_svg = _single_icon_svg(str(item.get("shown_icon", "circle")), primary, 26)
                     body = (
                         f"<div class='cmp-row'>{seq_html}</div>"
-                        f"<div class='q-sub'>Next: {str(item.get('shown_icon', '')).title()}</div>"
+                        f"<div class='q-sub' style='display:flex;align-items:center;justify-content:center;gap:6px;'>"
+                        f"<span>Next:</span>{shown_svg}</div>"
                         f"{_tf_html(ans, ans_color)}"
                     )
                 elif kind == "skip_count":
@@ -657,10 +687,10 @@ def _build_worksheet_html(
   .sheet {{ width: 8.02in; height: 10.52in; border: {bcfg['width']} {bcfg['style']} {primary}; border-radius: {bcfg['radius']}; padding: 10px 12px 26px 12px; overflow: hidden; page-break-after: always; position: relative; }}
   .sheet:last-child {{ page-break-after: auto; }}
   .hdr {{ width: 100%; border-bottom: 2px solid {primary}; padding-bottom: 6px; margin-bottom: 8px; table-layout: fixed; }}
-  .hdr-left {{ width: 78%; text-align: left; vertical-align: middle; }}
+  .hdr-left {{ width: 72%; text-align: left; vertical-align: middle; }}
   .title {{ font-weight: 800; line-height: 1.12; word-break: normal; overflow-wrap: normal; }}
   .sub {{ font-size: 9.5pt; color: {muted}; margin-top: 2px; }}
-  .score {{ width: 22%; text-align: right; vertical-align: middle; font-weight: 700; font-size: 10.5pt; }}
+  .score {{ width: 28%; text-align: right; vertical-align: middle; font-weight: 700; font-size: 10.5pt; white-space: nowrap; }}
   .meta {{ width: 100%; font-size: 10pt; margin-bottom: 7px; }}
   .directions {{ font-weight: 700; border-left: 4px solid {primary}; padding: 4px 10px; margin-bottom: 9px; line-height: 1.2; background: #ffffff; }}
   .grid {{ width: 100%; border-collapse: separate; border-spacing: 7px 7px; }}
