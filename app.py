@@ -1,6 +1,6 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jump Number Lines + Crisp PNG Clocks + Answer Key Pack)
+Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jump Number Lines + Crisp PNG Clocks + Overlay Pack)
 """
 import base64
 from functools import lru_cache
@@ -96,7 +96,7 @@ def _load_clock_font(size: int) -> ImageFont.ImageFont:
 
 @lru_cache(maxsize=512)
 def _clock_png_data_uri(hour: int, minute: int, ink_hex: str) -> str:
-    """วาดหน้าปัดนาฬิกาเป็น PNG คมชัด (360x360) กัน OCR/เลขซ้อนเพี้ยน"""
+    """วาดหน้าปัดนาฬิกาเป็น PNG คมชัด (360x360) กัน OCR เพี้ยนและไม่ให้เข็มทับตัวเลข 12 / 6"""
     h_norm = int(hour) % 12
     h_disp = 12 if h_norm == 0 else h_norm
     m_norm = int(minute) % 60
@@ -128,18 +128,18 @@ def _clock_png_data_uri(hour: int, minute: int, ink_hex: str) -> str:
     font = _load_clock_font(30)
     for num in range(1, 13):
         ang = math.radians(num * 30 - 90)
-        tx = cx + (r - 52) * math.cos(ang)
-        ty = cy + (r - 52) * math.sin(ang)
+        tx = cx + (r - 46) * math.cos(ang)
+        ty = cy + (r - 46) * math.sin(ang)
         label = str(num)
         bbox = draw.textbbox((0, 0), label, font=font)
         tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
         draw.text((tx - tw / 2.0, ty - th / 2.0 - 2), label, fill=stroke, font=font)
 
     h_ang = math.radians(h_disp * 30 + m_norm * 0.5 - 90)
-    draw.line((cx, cy, cx + 74 * math.cos(h_ang), cy + 74 * math.sin(h_ang)), fill=stroke, width=13)
+    draw.line((cx, cy, cx + 62 * math.cos(h_ang), cy + 62 * math.sin(h_ang)), fill=stroke, width=13)
 
     m_ang = math.radians(m_norm * 6 - 90)
-    draw.line((cx, cy, cx + 114 * math.cos(m_ang), cy + 114 * math.sin(m_ang)), fill=stroke, width=7)
+    draw.line((cx, cy, cx + 92 * math.cos(m_ang), cy + 92 * math.sin(m_ang)), fill=stroke, width=7)
 
     draw.ellipse((cx - 12, cy - 12, cx + 12, cy + 12), fill=stroke)
 
@@ -512,70 +512,6 @@ def _build_worksheet_html(
 </style></head><body>{''.join(sheets)}</body></html>"""
 
 
-def _build_answer_key_pack_html(
-    pages: List[Dict[str, Any]],
-    store_name: str,
-    font_family: str,
-    border_name: str,
-    ink_saver_bw: bool,
-) -> str:
-    bcfg = BORDER_STYLES.get(border_name, BORDER_STYLES["Classic Double"])
-    primary = "#000000" if ink_saver_bw else "#1e3a8a"
-    muted = "#000000" if ink_saver_bw else "#475569"
-
-    sheets: List[str] = []
-    for p in pages:
-        probs = p["problems"]
-        rows_html: List[str] = []
-        for i in range(0, len(probs), 2):
-            pair = probs[i : i + 2]
-            cells = [f"<td class='ak-cell'><strong>{pr['num']}.</strong> {str(pr.get('answer', '')).strip()}</td>" for pr in pair]
-            if len(cells) == 1:
-                cells.append("<td class='ak-cell' style='visibility:hidden;'></td>")
-            rows_html.append(f"<tr>{''.join(cells)}</tr>")
-
-        sheets.append(
-            f"""
-            <section class="sheet">
-              <table class="hdr">
-                <tr>
-                  <td class="hdr-left">
-                    <div class="title" style="font-size:17pt;">Answer Key — {p['topic']}</div>
-                    <div class="sub">Grade {p['grade']} · Set {p['page_num']}</div>
-                  </td>
-                  <td class="score">Key {p['page_num']} / {len(pages)}</td>
-                </tr>
-              </table>
-              <table class="ak-grid">{''.join(rows_html)}</table>
-              <div class="foot">
-                <span style="float:left;">{store_name} · Answer Key</span>
-                <span style="float:right;">Key {p['page_num']} of {len(pages)}</span>
-              </div>
-            </section>
-            """
-        )
-
-    return f"""<!DOCTYPE html>
-<html><head><meta charset="UTF-8"><style>
-  *, *::before, *::after {{ box-sizing: border-box; }}
-  @page {{ size: 8.5in 11in; margin: 0.24in; }}
-  body {{ margin: 0; font-family: "{font_family}", "Comic Neue", Arial, sans-serif; color: {primary}; background: #fff; }}
-  .sheet {{
-    width: 8.02in; height: 10.52in; border: {bcfg['width']} {bcfg['style']} {primary};
-    border-radius: {bcfg['radius']}; padding: 12px; position: relative; page-break-after: always;
-  }}
-  .sheet:last-child {{ page-break-after: auto; }}
-  .hdr {{ width: 100%; border-bottom: 2px solid {primary}; padding-bottom: 6px; margin-bottom: 12px; table-layout: fixed; }}
-  .hdr-left {{ width: 78%; text-align: left; }}
-  .title {{ font-weight: 800; }}
-  .sub {{ font-size: 9.5pt; color: {muted}; }}
-  .score {{ width: 22%; text-align: right; font-weight: 700; }}
-  .ak-grid {{ width: 100%; border-collapse: separate; border-spacing: 8px; }}
-  .ak-cell {{ width: 50%; border: 1.5px solid {primary}; border-radius: 7px; padding: 14px 12px; font-size: 14pt; font-weight: 700; }}
-  .foot {{ position: absolute; left: 12px; right: 12px; bottom: 7px; border-top: 1px solid {muted}; padding-top: 3px; font-size: 8.5pt; color: {muted}; }}
-</style></head><body>{''.join(sheets)}</body></html>"""
-
-
 def _merge_pdfs(pdf_list: List[bytes]) -> bytes:
     out = _pdfmod.open()
     try:
@@ -630,7 +566,7 @@ with col_ctrl:
     store_name = st.text_input("Store Name", value="Happy Paws Learning")
     seed = st.number_input("Seed", min_value=1, value=20261221, step=1)
 
-    gen_btn = st.button(f"Generate {total_pages} Pages + Answer Keys", type="primary", use_container_width=True)
+    gen_btn = st.button(f"Generate {total_pages} Pages + Overlay Answer Key", type="primary", use_container_width=True)
 
 with col_prev:
     st.subheader("Live Preview (Page 1)")
@@ -646,7 +582,7 @@ with col_prev:
     st.image(_pdf_page1_png(prev_pdf, dpi=125), use_container_width=True)
 
 if gen_btn:
-    with st.spinner(f"Generating {total_pages} single-page sheets + Answer Key pack..."):
+    with st.spinner(f"Generating {total_pages} single-page sheets + Overlay Answer Key..."):
         pages_data = _attach_periods_and_answers(
             generate_pages_v6(grade, active_topics, selected_sfs, int(total_pages), int(seed)),
             grade,
@@ -656,18 +592,14 @@ if gen_btn:
             string=_build_worksheet_html(pages_data, store_name, font_family, border_name, ink_saver_bw),
             base_url=".",
         ).write_pdf()
-        ak_pack_pdf = HTML(
-            string=_build_answer_key_pack_html(pages_data, store_name, font_family, border_name, ink_saver_bw),
-            base_url=".",
-        ).write_pdf()
-        tpt_pack_pdf = _merge_pdfs([ws_pdf, ak_pack_pdf])
         overlay_pdf = render_overlay_answer_key_pdf(ws_pdf, [p["problems"] for p in pages_data])
+        tpt_pack_pdf = _merge_pdfs([ws_pdf, overlay_pdf])
 
-    st.success(f"Ready: {total_pages} pages (exact 1:1 lock) + {total_pages} Answer Key pages (Pack + Overlay).")
+    st.success(f"Ready: {total_pages} worksheets + {total_pages} overlay answer key pages.")
     c1, c2, c3 = st.columns(3)
     with c1:
         st.download_button(
-            "Download TPT Pack (WS + AK)",
+            "Download TPT Pack (WS + Overlay AK)",
             data=tpt_pack_pdf,
             file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_pack_seed{int(seed)}.pdf",
             mime="application/pdf",
