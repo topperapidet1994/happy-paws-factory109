@@ -1,11 +1,15 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jump Number Lines + v3 Clocks/Overlay)
+Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jump Number Lines + Crisp PNG Clocks + Answer Key Pack)
 """
+import base64
+from functools import lru_cache
+import io
 import math
 import random
 import re
 from typing import Any, Dict, List
+from PIL import Image, ImageDraw, ImageFont
 import streamlit as st
 from weasyprint import HTML
 
@@ -76,46 +80,81 @@ def _format_title_html(topic: str, grade: str) -> tuple[str, int]:
     return "<br>".join(lines), pt
 
 
-def _clock_svg(hour: int, minute: int, color: str = "#000000", size: int = 128) -> str:
-    cx, cy, r = 64, 64, 56
-    parts = [
-        f"<svg width='{size}' height='{size}' viewBox='0 0 128 128' style='display:block;margin:0 auto;'>",
-        f"<circle cx='{cx}' cy='{cy}' r='{r}' fill='#ffffff' stroke='{color}' stroke-width='3.2'/>",
-    ]
+@lru_cache(maxsize=64)
+def _load_clock_font(size: int) -> ImageFont.ImageFont:
+    for path in (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "arialbd.ttf",
+    ):
+        try:
+            return ImageFont.truetype(path, size=size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+@lru_cache(maxsize=512)
+def _clock_png_data_uri(hour: int, minute: int, ink_hex: str) -> str:
+    """วาดหน้าปัดนาฬิกาเป็น PNG คมชัด (360x360) กัน OCR/เลขซ้อนเพี้ยน"""
+    h_norm = int(hour) % 12
+    h_disp = 12 if h_norm == 0 else h_norm
+    m_norm = int(minute) % 60
+    if m_norm == 60:
+        m_norm = 0
+
+    dim = 360
+    cx, cy, r = dim / 2.0, dim / 2.0, 162.0
+    img = Image.new("RGBA", (dim, dim), (255, 255, 255, 255))
+    draw = ImageDraw.Draw(img)
+
+    hx = ink_hex.lstrip("#")
+    rgb = tuple(int(hx[i : i + 2], 16) for i in (0, 2, 4)) if len(hx) == 6 else (0, 0, 0)
+    stroke = (*rgb, 255)
+
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255, 255), outline=stroke, width=8)
+
     for m in range(60):
         ang = math.radians(m * 6 - 90)
-        r_out = r - 1.5
-        r_in = r - (9.5 if m % 5 == 0 else 4.5)
-        sw = 2.4 if m % 5 == 0 else 1.1
-        x1, y1 = cx + r_in * math.cos(ang), cy + r_in * math.sin(ang)
-        x2, y2 = cx + r_out * math.cos(ang), cy + r_out * math.sin(ang)
-        parts.append(
-            f"<line x1='{x1:.1f}' y1='{y1:.1f}' x2='{x2:.1f}' y2='{y2:.1f}' "
-            f"stroke='{color}' stroke-width='{sw}'/>"
+        r_out = r - 4
+        r_in = r - (26 if m % 5 == 0 else 13)
+        w_tick = 6 if m % 5 == 0 else 3
+        draw.line(
+            (cx + r_in * math.cos(ang), cy + r_in * math.sin(ang), cx + r_out * math.cos(ang), cy + r_out * math.sin(ang)),
+            fill=stroke,
+            width=w_tick,
         )
-    for h in range(1, 13):
-        ang = math.radians(h * 30 - 90)
-        rx = cx + (r - 19) * math.cos(ang)
-        ry = cy + (r - 19) * math.sin(ang)
-        parts.append(
-            f"<text x='{rx:.1f}' y='{ry + 4:.1f}' text-anchor='middle' "
-            f"font-size='11.5' font-weight='800' fill='{color}'>{h}</text>"
-        )
-    h_ang = math.radians((hour % 12) * 30 + minute * 0.5 - 90)
-    hx, hy = cx + 25 * math.cos(h_ang), cy + 25 * math.sin(h_ang)
-    parts.append(
-        f"<line x1='{cx}' y1='{cy}' x2='{hx:.1f}' y2='{hy:.1f}' "
-        f"stroke='{color}' stroke-width='4.8' stroke-linecap='round'/>"
+
+    font = _load_clock_font(30)
+    for num in range(1, 13):
+        ang = math.radians(num * 30 - 90)
+        tx = cx + (r - 52) * math.cos(ang)
+        ty = cy + (r - 52) * math.sin(ang)
+        label = str(num)
+        bbox = draw.textbbox((0, 0), label, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        draw.text((tx - tw / 2.0, ty - th / 2.0 - 2), label, fill=stroke, font=font)
+
+    h_ang = math.radians(h_disp * 30 + m_norm * 0.5 - 90)
+    draw.line((cx, cy, cx + 74 * math.cos(h_ang), cy + 74 * math.sin(h_ang)), fill=stroke, width=13)
+
+    m_ang = math.radians(m_norm * 6 - 90)
+    draw.line((cx, cy, cx + 114 * math.cos(m_ang), cy + 114 * math.sin(m_ang)), fill=stroke, width=7)
+
+    draw.ellipse((cx - 12, cy - 12, cx + 12, cy + 12), fill=stroke)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{b64}"
+
+
+def _clock_img_html(hour: int, minute: int, color: str = "#000000", size: int = 122) -> str:
+    uri = _clock_png_data_uri(hour, minute, color if color.startswith("#") else "#000000")
+    return (
+        f"<img src='{uri}' width='{size}' height='{size}' "
+        f"style='display:block;margin:0 auto;width:{size}px;height:{size}px;object-fit:contain;' alt='clock'/>"
     )
-    m_ang = math.radians(minute * 6 - 90)
-    mx, my = cx + 38 * math.cos(m_ang), cy + 38 * math.sin(m_ang)
-    parts.append(
-        f"<line x1='{cx}' y1='{cy}' x2='{mx:.1f}' y2='{my:.1f}' "
-        f"stroke='{color}' stroke-width='2.4' stroke-linecap='round'/>"
-    )
-    parts.append(f"<circle cx='{cx}' cy='{cy}' r='4.2' fill='{color}'/>")
-    parts.append("</svg>")
-    return "".join(parts)
 
 
 def _ten_frame_svg(count: int, color: str, w: int = 195, h: int = 72) -> str:
@@ -195,7 +234,11 @@ def _tf_html() -> str:
 def _short_directions(topic: str, kind_sample: str) -> str:
     t = topic.lower()
     if "time" in t or "clock" in t:
-        return "Directions: Read each clock and circle A, B, or C." if "mcq" in kind_sample else "Directions: Read each clock and write the time (AM/PM)."
+        if "mcq" in kind_sample:
+            return "Directions: Read each clock and circle A, B, or C."
+        if "tf" in kind_sample:
+            return "Directions: Check True or False for each clock."
+        return "Directions: Read each clock and write the time."
     if "ten frame" in t or "count" in t:
         return "Directions: Count the dots in each ten frame."
     if "compare" in t:
@@ -205,16 +248,45 @@ def _short_directions(topic: str, kind_sample: str) -> str:
     return "Directions: Solve each problem and write your answer."
 
 
-def _attach_periods_and_answers(pages: List[Dict[str, Any]], seed: int) -> List[Dict[str, Any]]:
+def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: int) -> List[Dict[str, Any]]:
     rng = random.Random(seed)
-    for p in pages:
+    n_pages = len(pages)
+    for idx, p in enumerate(pages):
+        topic = str(p.get("topic", ""))
+        is_time_g1 = grade == "1" and ("time" in topic.lower() or "clock" in topic.lower())
+
+        stage = None
+        if is_time_g1 and n_pages >= 6:
+            if idx < n_pages // 3:
+                stage = "hour"
+            elif idx < (2 * n_pages) // 3:
+                stage = "half"
+            else:
+                stage = "mixed"
+            label = {"hour": "Hour Review", "half": "Half Hour Review", "mixed": "Mixed Review"}[stage]
+            if label not in topic:
+                p["topic"] = f"{topic} ({label})"
+
         for pr in p["problems"]:
             if "clock_hour" in pr:
+                h_val = int(pr["clock_hour"]) % 12
+                h_disp = 12 if h_val == 0 else h_val
+                m_val = int(pr.get("clock_minute", 0)) % 60
+                if stage == "hour":
+                    m_val = 0
+                elif stage == "half":
+                    m_val = 30
+                elif m_val not in (0, 30):
+                    m_val = 0 if m_val < 15 or m_val >= 45 else 30
+
+                pr["clock_hour"] = h_disp
+                pr["clock_minute"] = m_val
                 period = pr.get("period") or rng.choice(["AM", "PM"])
                 pr["period"] = period
-                base_ans = str(pr.get("answer", "")).strip()
-                if period not in base_ans:
-                    pr["answer"] = f"{base_ans} {period}".strip()
+                clean_time = f"{h_disp}:{m_val:02d}"
+                if pr["kind"] == "clock_tf":
+                    pr["shown_time"] = clean_time
+                pr["answer"] = f"{clean_time} {period}"
     return pages
 
 
@@ -259,30 +331,20 @@ def _build_worksheet_html(
                 kind = item["kind"]
                 if "clock_hour" in item:
                     per = item.get("period", "AM")
-                    ctx = "Morning (AM)" if per == "AM" else "Evening (PM)"
-                    svg = _clock_svg(int(item["clock_hour"]), int(item["clock_minute"]), primary, size=124)
+                    img_html = _clock_img_html(int(item["clock_hour"]), int(item["clock_minute"]), primary, size=122)
                     if kind == "clock_mcq":
-                        right_html = (
-                            f"<div class='q-main'>Choose Time</div>"
-                            f"<div class='q-ctx'>{ctx}</div>"
-                            f"{_opts_html(item.get('options', []))}"
-                        )
+                        right_html = f"<div class='q-main'>Choose Time</div>{_opts_html(item.get('options', []))}"
                     elif kind == "clock_tf":
                         shown = item.get("shown_time", f"{item['clock_hour']}:{item['clock_minute']:02d}")
-                        right_html = (
-                            f"<div class='q-main'>Shown: {shown} {per}</div>"
-                            f"<div class='q-ctx'>{ctx}</div>"
-                            f"{_tf_html()}"
-                        )
+                        right_html = f"<div class='q-main'>Shown: {shown} {per}</div>{_tf_html()}"
                     else:
                         right_html = (
-                            f"<div class='q-main'>Read Clock</div>"
-                            f"<div class='q-ctx'>{ctx}</div>"
-                            f"<div class='bottom-row'>Time: {_box_html(primary, '86px', '28px')} <span class='ampm-tag'>AM/PM</span></div>"
+                            f"<div class='q-main'>Write Time</div>"
+                            f"<div class='bottom-row'>{_box_html(primary, '86px', '28px')} <span class='ampm-tag'>{per}</span></div>"
                         )
                     body = (
                         f"<table class='inner'><tr>"
-                        f"<td class='clock-col'>{svg}</td>"
+                        f"<td class='clock-col'>{img_html}</td>"
                         f"<td class='info-col'>{right_html}</td>"
                         f"</tr></table>"
                     )
@@ -423,12 +485,11 @@ def _build_worksheet_html(
   .clock-col {{ width: 132px; vertical-align: middle; }}
   .info-col {{ vertical-align: middle; padding-left: 8px; }}
   .q-main {{ font-weight: 800; line-height: 1.15; }}
-  .q-ctx {{ font-size: 10pt; color: {muted}; margin-top: 2px; }}
   .q-sub {{ font-size: 10pt; text-align: center; font-weight: 700; }}
   .q-word {{ font-size: 11pt; font-weight: 700; line-height: 1.2; }}
   .cmp-row {{ font-weight: 700; text-align: center; }}
   .bottom-row {{ margin-top: 7px; font-size: 10.5pt; font-weight: 700; text-align: center; }}
-  .ampm-tag {{ font-size: 9pt; font-weight: 800; margin-left: 3px; }}
+  .ampm-tag {{ font-size: 9.5pt; font-weight: 800; margin-left: 4px; }}
   .opt-box, .tf-box {{
     display: inline-block;
     border: 1.4px solid {primary};
@@ -451,6 +512,84 @@ def _build_worksheet_html(
 </style></head><body>{''.join(sheets)}</body></html>"""
 
 
+def _build_answer_key_pack_html(
+    pages: List[Dict[str, Any]],
+    store_name: str,
+    font_family: str,
+    border_name: str,
+    ink_saver_bw: bool,
+) -> str:
+    bcfg = BORDER_STYLES.get(border_name, BORDER_STYLES["Classic Double"])
+    primary = "#000000" if ink_saver_bw else "#1e3a8a"
+    muted = "#000000" if ink_saver_bw else "#475569"
+
+    sheets: List[str] = []
+    for p in pages:
+        probs = p["problems"]
+        rows_html: List[str] = []
+        for i in range(0, len(probs), 2):
+            pair = probs[i : i + 2]
+            cells = [f"<td class='ak-cell'><strong>{pr['num']}.</strong> {str(pr.get('answer', '')).strip()}</td>" for pr in pair]
+            if len(cells) == 1:
+                cells.append("<td class='ak-cell' style='visibility:hidden;'></td>")
+            rows_html.append(f"<tr>{''.join(cells)}</tr>")
+
+        sheets.append(
+            f"""
+            <section class="sheet">
+              <table class="hdr">
+                <tr>
+                  <td class="hdr-left">
+                    <div class="title" style="font-size:17pt;">Answer Key — {p['topic']}</div>
+                    <div class="sub">Grade {p['grade']} · Set {p['page_num']}</div>
+                  </td>
+                  <td class="score">Key {p['page_num']} / {len(pages)}</td>
+                </tr>
+              </table>
+              <table class="ak-grid">{''.join(rows_html)}</table>
+              <div class="foot">
+                <span style="float:left;">{store_name} · Answer Key</span>
+                <span style="float:right;">Key {p['page_num']} of {len(pages)}</span>
+              </div>
+            </section>
+            """
+        )
+
+    return f"""<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><style>
+  *, *::before, *::after {{ box-sizing: border-box; }}
+  @page {{ size: 8.5in 11in; margin: 0.24in; }}
+  body {{ margin: 0; font-family: "{font_family}", "Comic Neue", Arial, sans-serif; color: {primary}; background: #fff; }}
+  .sheet {{
+    width: 8.02in; height: 10.52in; border: {bcfg['width']} {bcfg['style']} {primary};
+    border-radius: {bcfg['radius']}; padding: 12px; position: relative; page-break-after: always;
+  }}
+  .sheet:last-child {{ page-break-after: auto; }}
+  .hdr {{ width: 100%; border-bottom: 2px solid {primary}; padding-bottom: 6px; margin-bottom: 12px; table-layout: fixed; }}
+  .hdr-left {{ width: 78%; text-align: left; }}
+  .title {{ font-weight: 800; }}
+  .sub {{ font-size: 9.5pt; color: {muted}; }}
+  .score {{ width: 22%; text-align: right; font-weight: 700; }}
+  .ak-grid {{ width: 100%; border-collapse: separate; border-spacing: 8px; }}
+  .ak-cell {{ width: 50%; border: 1.5px solid {primary}; border-radius: 7px; padding: 14px 12px; font-size: 14pt; font-weight: 700; }}
+  .foot {{ position: absolute; left: 12px; right: 12px; bottom: 7px; border-top: 1px solid {muted}; padding-top: 3px; font-size: 8.5pt; color: {muted}; }}
+</style></head><body>{''.join(sheets)}</body></html>"""
+
+
+def _merge_pdfs(pdf_list: List[bytes]) -> bytes:
+    out = _pdfmod.open()
+    try:
+        for data in pdf_list:
+            src = _pdfmod.open(stream=data, filetype="pdf")
+            try:
+                out.insert_pdf(src)
+            finally:
+                src.close()
+        return out.tobytes()
+    finally:
+        out.close()
+
+
 def _pdf_page1_png(pdf_bytes: bytes, dpi: int = 125) -> bytes:
     doc = _pdfmod.open(stream=pdf_bytes, filetype="pdf")
     try:
@@ -465,7 +604,7 @@ st.title("Happy Paws Learning — Worksheet Factory")
 col_ctrl, col_prev = st.columns([1.0, 1.35], gap="large")
 
 with col_ctrl:
-    grade = st.selectbox("Grade Level", ["Pre-K", "K", "1", "2", "3", "4", "5"], index=1)
+    grade = st.selectbox("Grade Level", ["Pre-K", "K", "1", "2", "3", "4", "5"], index=2)
     spec = get_grade_spec(grade)
     topics_all = get_grade_topics(grade)
 
@@ -484,19 +623,20 @@ with col_ctrl:
         default=valid_sfs,
     )
 
-    total_pages = st.selectbox("Pages (10 to 100, step 10)", list(range(10, 101, 10)), index=0)
+    total_pages = st.selectbox("Pages (10 to 100, step 10)", list(range(10, 101, 10)), index=1)
     font_family = st.selectbox("Live Font", FONT_OPTIONS, index=0)
     border_name = st.selectbox("Page Border", list(BORDER_STYLES.keys()), index=0)
     ink_saver_bw = st.checkbox("Ink-Saver B&W Mode (All Black & White)", value=True)
     store_name = st.text_input("Store Name", value="Happy Paws Learning")
     seed = st.number_input("Seed", min_value=1, value=20261221, step=1)
 
-    gen_btn = st.button(f"Generate {total_pages} Pages + Overlay Answer Key", type="primary", use_container_width=True)
+    gen_btn = st.button(f"Generate {total_pages} Pages + Answer Keys", type="primary", use_container_width=True)
 
 with col_prev:
     st.subheader("Live Preview (Page 1)")
     prev_pages = _attach_periods_and_answers(
         generate_pages_v6(grade, active_topics, selected_sfs, 1, int(seed)),
+        grade,
         int(seed),
     )
     prev_pdf = HTML(
@@ -506,30 +646,44 @@ with col_prev:
     st.image(_pdf_page1_png(prev_pdf, dpi=125), use_container_width=True)
 
 if gen_btn:
-    with st.spinner(f"Generating {total_pages} single-page sheets..."):
+    with st.spinner(f"Generating {total_pages} single-page sheets + Answer Key pack..."):
         pages_data = _attach_periods_and_answers(
             generate_pages_v6(grade, active_topics, selected_sfs, int(total_pages), int(seed)),
+            grade,
             int(seed),
         )
         ws_pdf = HTML(
             string=_build_worksheet_html(pages_data, store_name, font_family, border_name, ink_saver_bw),
             base_url=".",
         ).write_pdf()
+        ak_pack_pdf = HTML(
+            string=_build_answer_key_pack_html(pages_data, store_name, font_family, border_name, ink_saver_bw),
+            base_url=".",
+        ).write_pdf()
+        tpt_pack_pdf = _merge_pdfs([ws_pdf, ak_pack_pdf])
         overlay_pdf = render_overlay_answer_key_pdf(ws_pdf, [p["problems"] for p in pages_data])
 
-    st.success(f"Ready: {total_pages} pages (exact 1:1 lock) + {total_pages} overlay answer key pages.")
-    c1, c2 = st.columns(2)
+    st.success(f"Ready: {total_pages} pages (exact 1:1 lock) + {total_pages} Answer Key pages (Pack + Overlay).")
+    c1, c2, c3 = st.columns(3)
     with c1:
         st.download_button(
-            "Download Worksheets PDF",
-            data=ws_pdf,
-            file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_seed{int(seed)}.pdf",
+            "Download TPT Pack (WS + AK)",
+            data=tpt_pack_pdf,
+            file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_pack_seed{int(seed)}.pdf",
             mime="application/pdf",
             use_container_width=True,
         )
     with c2:
         st.download_button(
-            "Download Overlay Answer Key PDF",
+            "Download Worksheets Only",
+            data=ws_pdf,
+            file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_seed{int(seed)}.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
+    with c3:
+        st.download_button(
+            "Download Overlay Answer Key",
             data=overlay_pdf,
             file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_overlay_key.pdf",
             mime="application/pdf",
