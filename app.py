@@ -1,6 +1,6 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jump Number Lines + Crisp PNG Clocks + Overlay Pack)
+Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jump Number Lines + Crisp PNG Clocks + Picture Shapes/Fruits + Overlay Pack)
 """
 import base64
 from functools import lru_cache
@@ -157,6 +157,51 @@ def _clock_img_html(hour: int, minute: int, color: str = "#000000", size: int = 
     )
 
 
+def _single_icon_svg(icon: str, color: str, size: int = 30) -> str:
+    """วาดภาพง่าย ๆ แบบ Ink-Saver B&W (ผลไม้/ไอคอน/รูปทรงเรขาคณิต)"""
+    k = (icon or "apple").lower()
+    if k == "circle":
+        return f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'><circle cx='20' cy='20' r='14' fill='#ffffff' stroke='{color}' stroke-width='2.4'/></svg>"
+    if k == "triangle":
+        return f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'><polygon points='20,6 35,34 5,34' fill='#ffffff' stroke='{color}' stroke-width='2.4'/></svg>"
+    if k == "square":
+        return f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'><rect x='7' y='7' width='26' height='26' fill='#ffffff' stroke='{color}' stroke-width='2.4'/></svg>"
+    if k == "star":
+        return (
+            f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
+            f"<polygon points='20,4 24.8,14.2 36,15.6 27.8,23.4 30,34.5 20,29 10,34.5 12.2,23.4 4,15.6 15.2,14.2' "
+            f"fill='#ffffff' stroke='{color}' stroke-width='2.2'/></svg>"
+        )
+    if k == "heart":
+        return (
+            f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
+            f"<path d='M20 34 C8 25 4 17 9 11 C13 7 18 9 20 13 C22 9 27 7 31 11 C36 17 32 25 20 34 Z' "
+            f"fill='#ffffff' stroke='{color}' stroke-width='2.2'/></svg>"
+        )
+    if k == "orange":
+        return (
+            f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
+            f"<circle cx='20' cy='22' r='13' fill='#ffffff' stroke='{color}' stroke-width='2.4'/>"
+            f"<path d='M20 9 Q24 4 28 7' fill='none' stroke='{color}' stroke-width='2.2'/></svg>"
+        )
+    # default: apple
+    return (
+        f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
+        f"<path d='M20 13 C13 11 7 16 8 24 C9 31 14 35 18 35 C19.3 35 19.7 34.3 20 34.3 "
+        f"C20.3 34.3 20.7 35 22 35 C26 35 31 31 32 24 C33 16 27 11 20 13 Z' fill='#ffffff' stroke='{color}' stroke-width='2.2'/>"
+        f"<line x1='20' y1='13' x2='21' y2='6' stroke='{color}' stroke-width='2.4'/></svg>"
+    )
+
+
+def _picture_group_html(icon: str, count: int, color: str, cols: int = 5, size: int = 28) -> str:
+    n = max(0, min(int(count), 12))
+    cells = [f"<td style='padding:1px 2px;text-align:center;'>{_single_icon_svg(icon, color, size)}</td>" for _ in range(n)]
+    rows: List[str] = []
+    for i in range(0, len(cells), cols):
+        rows.append("<tr>" + "".join(cells[i : i + cols]) + "</tr>")
+    return f"<table style='margin:0 auto;border-collapse:collapse;'>{''.join(rows)}</table>"
+
+
 def _ten_frame_svg(count: int, color: str, w: int = 195, h: int = 72) -> str:
     cw, ch = w / 5.0, h / 2.0
     parts = [
@@ -239,6 +284,16 @@ def _short_directions(topic: str, kind_sample: str) -> str:
         if "tf" in kind_sample:
             return "Directions: Check True or False for each clock."
         return "Directions: Read each clock and write the time."
+    if kind_sample == "picture_compare":
+        return "Directions: Count each group and write >, <, or = in the box."
+    if kind_sample.startswith("picture_count"):
+        if "mcq" in kind_sample:
+            return "Directions: Count the pictures and circle A, B, or C."
+        if "tf" in kind_sample:
+            return "Directions: Check True or False for each picture count."
+        return "Directions: Count the pictures and write the number."
+    if kind_sample == "picture_math":
+        return "Directions: Count the pictures, solve, and write the answer."
     if "ten frame" in t or "count" in t:
         return "Directions: Count the dots in each ten frame."
     if "compare" in t:
@@ -268,6 +323,7 @@ def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: i
                 p["topic"] = f"{topic} ({label})"
 
         for pr in p["problems"]:
+            kind = str(pr.get("kind", ""))
             if "clock_hour" in pr:
                 h_val = int(pr["clock_hour"]) % 12
                 h_disp = 12 if h_val == 0 else h_val
@@ -287,6 +343,17 @@ def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: i
                 if pr["kind"] == "clock_tf":
                     pr["shown_time"] = clean_time
                 pr["answer"] = f"{clean_time} {period}"
+            elif kind == "picture_compare":
+                lc = int(pr.get("left_count", 0))
+                rc = int(pr.get("right_count", 0))
+                pr["answer"] = ">" if lc > rc else ("<" if lc < rc else "=")
+            elif kind == "picture_math":
+                lc = int(pr.get("left_count", 0))
+                rc = int(pr.get("right_count", 0))
+                op = pr.get("op", "+")
+                pr["answer"] = str(lc + rc if op == "+" else lc - rc)
+            elif kind.startswith("picture_count"):
+                pr["answer"] = str(pr.get("count", 0))
     return pages
 
 
@@ -346,6 +413,40 @@ def _build_worksheet_html(
                         f"<table class='inner'><tr>"
                         f"<td class='clock-col'>{img_html}</td>"
                         f"<td class='info-col'>{right_html}</td>"
+                        f"</tr></table>"
+                    )
+                elif kind == "picture_count":
+                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=28)
+                    body = f"{grp}<div class='bottom-row'>Count: {_box_html(primary, '60px', '28px')}</div>"
+                elif kind == "picture_count_mcq":
+                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=26)
+                    body = f"{grp}{_opts_html(item.get('options', []))}"
+                elif kind == "picture_count_tf":
+                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=26)
+                    body = f"{grp}<div class='q-sub'>Shown: {item.get('shown', 0)}</div>{_tf_html()}"
+                elif kind == "picture_compare":
+                    icon = item.get("icon", "star")
+                    l_grp = _picture_group_html(icon, int(item.get("left_count", 0)), primary, cols=3, size=22)
+                    r_grp = _picture_group_html(icon, int(item.get("right_count", 0)), primary, cols=3, size=22)
+                    body = (
+                        f"<table class='inner'><tr>"
+                        f"<td style='width:41%;vertical-align:middle;'>{l_grp}</td>"
+                        f"<td style='width:18%;text-align:center;vertical-align:middle;'>{_box_html(primary, '44px', '32px')}</td>"
+                        f"<td style='width:41%;vertical-align:middle;'>{r_grp}</td>"
+                        f"</tr></table>"
+                    )
+                elif kind == "picture_math":
+                    icon = item.get("icon", "apple")
+                    op = item.get("op", "+")
+                    l_grp = _picture_group_html(icon, int(item.get("left_count", 0)), primary, cols=3, size=20)
+                    r_grp = _picture_group_html(icon, int(item.get("right_count", 0)), primary, cols=3, size=20)
+                    body = (
+                        f"<table class='inner'><tr>"
+                        f"<td style='width:34%;vertical-align:middle;'>{l_grp}</td>"
+                        f"<td style='width:8%;text-align:center;font-weight:800;'>{op}</td>"
+                        f"<td style='width:34%;vertical-align:middle;'>{r_grp}</td>"
+                        f"<td style='width:8%;text-align:center;font-weight:800;'>=</td>"
+                        f"<td style='width:16%;text-align:center;'>{_box_html(primary, '46px', '30px')}</td>"
                         f"</tr></table>"
                     )
                 elif kind == "ten_frame":
