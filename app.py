@@ -1,6 +1,6 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Picture Shapes/Fruits + Overlay Pack)
+Happy Paws Learning — Worksheet Factory (Single-Page Lock + Zero Overlap + Jump Number Lines + Crisp PNG Clocks + Overlay Pack)
 """
 import base64
 from functools import lru_cache
@@ -37,6 +37,7 @@ def _box_html(color: str, w: str = "56px", h: str = "28px") -> str:
 
 
 def _split_title_two_lines(topic: str, max_chars_per_line: int = 28) -> List[str]:
+    """ตัดหัวข้อสูงสุด 2 บรรทัด โดยไม่ตัดกลางคำและไม่แยกวงเล็บออกจากคำด้านหน้า"""
     clean = re.sub(r"\s+", " ", topic.strip())
     if len(clean) <= max_chars_per_line:
         return [clean]
@@ -59,7 +60,8 @@ def _split_title_two_lines(topic: str, max_chars_per_line: int = 28) -> List[str
             current = candidate
         else:
             lines.append(current)
-            current = " ".join(tokens[idx:]).strip()
+            rest = " ".join(tokens[idx:]).strip()
+            current = rest
             break
 
     if current:
@@ -94,6 +96,7 @@ def _load_clock_font(size: int) -> ImageFont.ImageFont:
 
 @lru_cache(maxsize=512)
 def _clock_png_data_uri(hour: int, minute: int, ink_hex: str) -> str:
+    """วาดหน้าปัดนาฬิกาเป็น PNG คมชัด (360x360) กัน OCR เพี้ยนและไม่ให้เข็มทับตัวเลข 12 / 6"""
     h_norm = int(hour) % 12
     h_disp = 12 if h_norm == 0 else h_norm
     m_norm = int(minute) % 60
@@ -110,6 +113,7 @@ def _clock_png_data_uri(hour: int, minute: int, ink_hex: str) -> str:
     stroke = (*rgb, 255)
 
     draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255, 255), outline=stroke, width=8)
+
     for m in range(60):
         ang = math.radians(m * 6 - 90)
         r_out = r - 4
@@ -153,47 +157,68 @@ def _clock_img_html(hour: int, minute: int, color: str = "#000000", size: int = 
     )
 
 
-def _single_icon_svg(icon: str, color: str, size: int = 30) -> str:
-    k = (icon or "apple").lower()
-    if k == "circle":
-        return f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'><circle cx='20' cy='20' r='14' fill='#ffffff' stroke='{color}' stroke-width='2.4'/></svg>"
-    if k == "triangle":
-        return f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'><polygon points='20,6 35,34 5,34' fill='#ffffff' stroke='{color}' stroke-width='2.4'/></svg>"
-    if k == "square":
-        return f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'><rect x='7' y='7' width='26' height='26' fill='#ffffff' stroke='{color}' stroke-width='2.4'/></svg>"
-    if k == "star":
-        return (
-            f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
-            f"<polygon points='20,4 24.8,14.2 36,15.6 27.8,23.4 30,34.5 20,29 10,34.5 12.2,23.4 4,15.6 15.2,14.2' "
-            f"fill='#ffffff' stroke='{color}' stroke-width='2.2'/></svg>"
-        )
-    if k == "heart":
-        return (
-            f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
-            f"<path d='M20 34 C8 25 4 17 9 11 C13 7 18 9 20 13 C22 9 27 7 31 11 C36 17 32 25 20 34 Z' "
-            f"fill='#ffffff' stroke='{color}' stroke-width='2.2'/></svg>"
-        )
-    if k == "orange":
-        return (
-            f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
-            f"<circle cx='20' cy='22' r='13' fill='#ffffff' stroke='{color}' stroke-width='2.4'/>"
-            f"<path d='M20 9 Q24 4 28 7' fill='none' stroke='{color}' stroke-width='2.2'/></svg>"
-        )
-    return (
-        f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'>"
-        f"<path d='M20 13 C13 11 7 16 8 24 C9 31 14 35 18 35 C19.3 35 19.7 34.3 20 34.3 "
-        f"C20.3 34.3 20.7 35 22 35 C26 35 31 31 32 24 C33 16 27 11 20 13 Z' fill='#ffffff' stroke='{color}' stroke-width='2.2'/>"
-        f"<line x1='20' y1='13' x2='21' y2='6' stroke='{color}' stroke-width='2.4'/></svg>"
-    )
+def _ten_frame_svg(count: int, color: str, w: int = 195, h: int = 72) -> str:
+    cw, ch = w / 5.0, h / 2.0
+    parts = [
+        f"<svg width='{w}' height='{h}' viewBox='0 0 {w} {h}' style='display:block;margin:2px auto;'>",
+        f"<rect x='1' y='1' width='{w-2}' height='{h-2}' fill='#ffffff' stroke='{color}' stroke-width='1.8'/>",
+    ]
+    for c in range(1, 5):
+        parts.append(f"<line x1='{c*cw:.1f}' y1='0' x2='{c*cw:.1f}' y2='{h}' stroke='{color}' stroke-width='1.3'/>")
+    parts.append(f"<line x1='0' y1='{ch:.1f}' x2='{w}' y2='{ch:.1f}' stroke='{color}' stroke-width='1.3'/>")
+    r_dot = min(cw, ch) * 0.28
+    for idx in range(min(count, 10)):
+        parts.append(f"<circle cx='{(idx%5+0.5)*cw:.1f}' cy='{(idx//5+0.5)*ch:.1f}' r='{r_dot:.1f}' fill='{color}'/>")
+    parts.append("</svg>")
+    return "".join(parts)
 
 
-def _picture_group_html(icon: str, count: int, color: str, cols: int = 5, size: int = 28) -> str:
-    n = max(0, min(int(count), 12))
-    cells = [f"<td style='padding:1px 2px;text-align:center;'>{_single_icon_svg(icon, color, size)}</td>" for _ in range(n)]
-    rows: List[str] = []
-    for i in range(0, len(cells), cols):
-        rows.append("<tr>" + "".join(cells[i : i + cols]) + "</tr>")
-    return f"<table style='margin:0 auto;border-collapse:collapse;'>{''.join(rows)}</table>"
+def _fraction_svg(den: int, shaded: int, color: str) -> str:
+    w, h = 210, 34
+    cw = w / max(1, den)
+    parts = [f"<svg width='{w}' height='{h}' viewBox='0 0 {w} {h}' style='display:block;margin:4px auto;'>"]
+    for i in range(den):
+        fill = color if i < shaded else "#ffffff"
+        parts.append(
+            f"<rect x='{i*cw:.1f}' y='1' width='{cw:.1f}' height='{h-2}' "
+            f"fill='{fill}' stroke='{color}' stroke-width='1.6'/>"
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _number_line_svg(max_nl: int, color: str, start_v: int = 0, end_v: int | None = None) -> str:
+    w, h = 290, 56
+    left_x, right_x = 14, w - 14
+    span = right_x - left_x
+    base_y = 36
+    parts = [
+        f"<svg width='100%' height='{h}' viewBox='0 0 {w} {h}' style='display:block;margin-top:4px;'>",
+        f"<line x1='{left_x}' y1='{base_y}' x2='{right_x}' y2='{base_y}' stroke='{color}' stroke-width='2'/>",
+    ]
+    for k in range(max_nl + 1):
+        x = left_x + (k * span / max(1, max_nl))
+        parts.append(f"<line x1='{x:.1f}' y1='{base_y-5}' x2='{x:.1f}' y2='{base_y+5}' stroke='{color}' stroke-width='1.3'/>")
+        if max_nl <= 10 or k % 2 == 0:
+            parts.append(f"<text x='{x:.1f}' y='{base_y+16}' text-anchor='middle' font-size='9' font-weight='700' fill='{color}'>{k}</text>")
+
+    if end_v is not None and 0 <= start_v <= max_nl and 0 <= end_v <= max_nl and start_v != end_v:
+        x1 = left_x + (start_v * span / max(1, max_nl))
+        x2 = left_x + (end_v * span / max(1, max_nl))
+        mid_x = (x1 + x2) / 2.0
+        arc_h = max(14.0, min(28.0, abs(x2 - x1) * 0.35 + 10.0))
+        ctrl_y = base_y - arc_h
+        parts.append(f"<circle cx='{x1:.1f}' cy='{base_y}' r='3.2' fill='{color}'/>")
+        parts.append(
+            f"<path d='M {x1:.1f} {base_y-2} Q {mid_x:.1f} {ctrl_y:.1f} {x2:.1f} {base_y-2}' "
+            f"fill='none' stroke='{color}' stroke-width='1.8' stroke-dasharray='4,2'/>"
+        )
+        dir_sign = 1.0 if x2 > x1 else -1.0
+        parts.append(
+            f"<polygon points='{x2:.1f},{base_y-1} {x2-5*dir_sign:.1f},{base_y-8} {x2-1*dir_sign:.1f},{base_y-10}' fill='{color}'/>"
+        )
+    parts.append("</svg>")
+    return "".join(parts)
 
 
 def _opts_html(options: List[Dict[str, str]]) -> str:
@@ -209,11 +234,17 @@ def _tf_html() -> str:
 def _short_directions(topic: str, kind_sample: str) -> str:
     t = topic.lower()
     if "time" in t or "clock" in t:
+        if "mcq" in kind_sample:
+            return "Directions: Read each clock and circle A, B, or C."
+        if "tf" in kind_sample:
+            return "Directions: Check True or False for each clock."
         return "Directions: Read each clock and write the time."
-    if "compare" in t or "picture_compare" in kind_sample:
-        return "Directions: Count each group and write >, <, or = in the box."
-    if "count" in t or "picture_count" in kind_sample or "shape" in t:
-        return "Directions: Count the pictures and write the number."
+    if "ten frame" in t or "count" in t:
+        return "Directions: Count the dots in each ten frame."
+    if "compare" in t:
+        return "Directions: Compare and write >, <, or = in the box."
+    if "fraction" in t:
+        return "Directions: Write the shaded fraction in the box."
     return "Directions: Solve each problem and write your answer."
 
 
@@ -237,7 +268,6 @@ def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: i
                 p["topic"] = f"{topic} ({label})"
 
         for pr in p["problems"]:
-            kind = str(pr.get("kind", ""))
             if "clock_hour" in pr:
                 h_val = int(pr["clock_hour"]) % 12
                 h_disp = 12 if h_val == 0 else h_val
@@ -253,19 +283,21 @@ def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: i
                 pr["clock_minute"] = m_val
                 period = pr.get("period") or rng.choice(["AM", "PM"])
                 pr["period"] = period
-                pr["answer"] = f"{h_disp}:{m_val:02d} {period}"
-            elif kind == "picture_compare":
-                lc = int(pr.get("left_count", 0))
-                rc = int(pr.get("right_count", 0))
-                pr["answer"] = ">" if lc > rc else ("<" if lc < rc else "=")
-            elif kind == "picture_math":
-                lc = int(pr.get("left_count", 0))
-                rc = int(pr.get("right_count", 0))
-                op = pr.get("op", "+")
-                pr["answer"] = str(lc + rc if op == "+" else lc - rc)
-            elif kind.startswith("picture_count"):
-                pr["answer"] = str(pr.get("count", 0))
+                clean_time = f"{h_disp}:{m_val:02d}"
+                if pr["kind"] == "clock_tf":
+                    pr["shown_time"] = clean_time
+                pr["answer"] = f"{clean_time} {period}"
     return pages
+
+
+def _parse_nl_jump(item: Dict[str, Any]) -> tuple[int, int | None]:
+    expr = str(item.get("expr", ""))
+    ans_raw = str(item.get("answer", "")).strip()
+    end_v = int(ans_raw) if ans_raw.isdigit() else None
+    parts = expr.replace("−", "-").split()
+    if len(parts) == 3 and parts[0].isdigit():
+        return int(parts[0]), end_v
+    return 0, end_v
 
 
 def _build_worksheet_html(
@@ -300,50 +332,46 @@ def _build_worksheet_html(
                 if "clock_hour" in item:
                     per = item.get("period", "AM")
                     img_html = _clock_img_html(int(item["clock_hour"]), int(item["clock_minute"]), primary, size=122)
-                    right_html = (
-                        f"<div class='q-main'>Write Time</div>"
-                        f"<div class='bottom-row'>{_box_html(primary, '86px', '28px')} <span class='ampm-tag'>{per}</span></div>"
-                    )
+                    if kind == "clock_mcq":
+                        right_html = f"<div class='q-main'>Choose Time</div>{_opts_html(item.get('options', []))}"
+                    elif kind == "clock_tf":
+                        shown = item.get("shown_time", f"{item['clock_hour']}:{item['clock_minute']:02d}")
+                        right_html = f"<div class='q-main'>Shown: {shown} {per}</div>{_tf_html()}"
+                    else:
+                        right_html = (
+                            f"<div class='q-main'>Write Time</div>"
+                            f"<div class='bottom-row'>{_box_html(primary, '86px', '28px')} <span class='ampm-tag'>{per}</span></div>"
+                        )
                     body = (
                         f"<table class='inner'><tr>"
                         f"<td class='clock-col'>{img_html}</td>"
                         f"<td class='info-col'>{right_html}</td>"
                         f"</tr></table>"
                     )
-                elif kind == "picture_count":
-                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=28)
-                    body = f"{grp}<div class='bottom-row'>Count: {_box_html(primary, '60px', '28px')}</div>"
-                elif kind == "picture_count_mcq":
-                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=26)
-                    body = f"{grp}{_opts_html(item.get('options', []))}"
-                elif kind == "picture_count_tf":
-                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=26)
-                    body = f"{grp}<div class='q-sub'>Shown: {item.get('shown', 0)}</div>{_tf_html()}"
-                elif kind == "picture_compare":
-                    icon = item.get("icon", "star")
-                    l_grp = _picture_group_html(icon, int(item.get("left_count", 0)), primary, cols=3, size=22)
-                    r_grp = _picture_group_html(icon, int(item.get("right_count", 0)), primary, cols=3, size=22)
-                    body = (
-                        f"<table class='inner'><tr>"
-                        f"<td style='width:41%;vertical-align:middle;'>{l_grp}</td>"
-                        f"<td style='width:18%;text-align:center;vertical-align:middle;'>{_box_html(primary, '44px', '32px')}</td>"
-                        f"<td style='width:41%;vertical-align:middle;'>{r_grp}</td>"
-                        f"</tr></table>"
-                    )
-                elif kind == "picture_math":
-                    icon = item.get("icon", "apple")
-                    op = item.get("op", "+")
-                    l_grp = _picture_group_html(icon, int(item.get("left_count", 0)), primary, cols=3, size=20)
-                    r_grp = _picture_group_html(icon, int(item.get("right_count", 0)), primary, cols=3, size=20)
-                    body = (
-                        f"<table class='inner'><tr>"
-                        f"<td style='width:34%;vertical-align:middle;'>{l_grp}</td>"
-                        f"<td style='width:8%;text-align:center;font-weight:800;'>{op}</td>"
-                        f"<td style='width:34%;vertical-align:middle;'>{r_grp}</td>"
-                        f"<td style='width:8%;text-align:center;font-weight:800;'>=</td>"
-                        f"<td style='width:16%;text-align:center;'>{_box_html(primary, '46px', '30px')}</td>"
-                        f"</tr></table>"
-                    )
+                elif kind == "ten_frame":
+                    body = f"{_ten_frame_svg(item['count'], primary)}<div class='bottom-row'>Count: {_box_html(primary, '60px', '28px')}</div>"
+                elif kind == "ten_frame_mcq":
+                    body = f"{_ten_frame_svg(item['count'], primary, 185, 62)}{_opts_html(item['options'])}"
+                elif kind == "ten_frame_tf":
+                    body = f"{_ten_frame_svg(item['count'], primary, 185, 62)}<div class='q-sub'>Shown: {item['shown']}</div>{_tf_html()}"
+                elif kind == "fraction":
+                    body = f"{_fraction_svg(item['den'], item['shaded'], primary)}<div class='bottom-row'>Fraction: {_box_html(primary, '64px', '28px')}</div>"
+                elif kind == "fraction_mcq":
+                    body = f"{_fraction_svg(item['den'], item['shaded'], primary)}{_opts_html(item['options'])}"
+                elif kind == "fraction_tf":
+                    body = f"{_fraction_svg(item['den'], item['shaded'], primary)}<div class='q-sub'>Shown: {item['shown']}</div>{_tf_html()}"
+                elif kind == "number_line":
+                    start_v, end_v = _parse_nl_jump(item)
+                    svg_nl = _number_line_svg(int(item["max_nl"]), primary, start_v=start_v, end_v=end_v)
+                    body = f"<div class='q-main'>{item['expr']} = {_box_html(primary)}</div>{svg_nl}"
+                elif kind == "mcq":
+                    body = f"<div class='q-main'>{item['question']}</div>{_opts_html(item['options'])}"
+                elif kind == "tf":
+                    body = f"<div class='q-main'>{item['question']}</div>{_tf_html()}"
+                elif kind == "cmp":
+                    body = f"<div class='cmp-row'><span>{item['left']}</span>{_box_html(primary, '50px', '34px')}<span>{item['right']}</span></div>"
+                elif kind == "word":
+                    body = f"<div class='q-word'>{item['question']}</div><div class='bottom-row'>Answer: {_box_html(primary, '66px', '28px')}</div>"
                 else:
                     left = _box_html(primary) if item.get("left") == "box" else item.get("left", "")
                     right = _box_html(primary) if item.get("right") == "box" else item.get("right", "")
@@ -396,31 +424,91 @@ def _build_worksheet_html(
 <html><head><meta charset="UTF-8"><style>
   *, *::before, *::after {{ box-sizing: border-box; }}
   @page {{ size: 8.5in 11in; margin: 0.24in; }}
-  body {{ margin: 0; font-family: "{font_family}", "Comic Neue", Arial, sans-serif; color: {primary}; background: #ffffff; }}
-  .sheet {{ width: 8.02in; height: 10.52in; border: {bcfg['width']} {bcfg['style']} {primary}; border-radius: {bcfg['radius']}; padding: 10px 12px 26px 12px; overflow: hidden; page-break-after: always; position: relative; }}
+  body {{
+    margin: 0;
+    font-family: "{font_family}", "Comic Neue", Arial, sans-serif;
+    color: {primary};
+    background: #ffffff;
+  }}
+  .sheet {{
+    width: 8.02in;
+    height: 10.52in;
+    border: {bcfg['width']} {bcfg['style']} {primary};
+    border-radius: {bcfg['radius']};
+    padding: 10px 12px 26px 12px;
+    overflow: hidden;
+    page-break-after: always;
+    position: relative;
+  }}
   .sheet:last-child {{ page-break-after: auto; }}
-  .hdr {{ width: 100%; border-bottom: 2px solid {primary}; padding-bottom: 6px; margin-bottom: 8px; table-layout: fixed; }}
+  .hdr {{
+    width: 100%;
+    border-bottom: 2px solid {primary};
+    padding-bottom: 6px;
+    margin-bottom: 8px;
+    table-layout: fixed;
+  }}
   .hdr-left {{ width: 78%; text-align: left; vertical-align: middle; }}
   .title {{ font-weight: 800; line-height: 1.12; word-break: normal; overflow-wrap: normal; }}
   .sub {{ font-size: 9.5pt; color: {muted}; margin-top: 2px; }}
   .score {{ width: 22%; text-align: right; vertical-align: middle; font-weight: 700; font-size: 10.5pt; }}
   .meta {{ width: 100%; font-size: 10pt; margin-bottom: 7px; }}
-  .directions {{ font-weight: 700; border-left: 4px solid {primary}; padding: 4px 10px; margin-bottom: 9px; line-height: 1.2; background: #ffffff; }}
+  .directions {{
+    font-weight: 700;
+    border-left: 4px solid {primary};
+    padding: 4px 10px;
+    margin-bottom: 9px;
+    line-height: 1.2;
+    background: #ffffff;
+  }}
   .grid {{ width: 100%; border-collapse: separate; border-spacing: 7px 7px; }}
-  .cell {{ width: 50%; vertical-align: middle; border: 1.6px solid {primary}; border-radius: 7px; padding: 6px 8px; background: #ffffff; }}
+  .cell {{
+    width: 50%;
+    vertical-align: middle;
+    border: 1.6px solid {primary};
+    border-radius: 7px;
+    padding: 6px 8px;
+    background: #ffffff;
+  }}
   .card-layout {{ width: 100%; height: 100%; border-collapse: collapse; }}
-  .q-num-col {{ width: 34px; vertical-align: top; font-size: 12pt; font-weight: 800; color: {muted}; padding-top: 2px; padding-right: 4px; }}
+  .q-num-col {{
+    width: 34px;
+    vertical-align: top;
+    font-size: 12pt;
+    font-weight: 800;
+    color: {muted};
+    padding-top: 2px;
+    padding-right: 4px;
+  }}
   .q-body-col {{ vertical-align: middle; }}
   .inner {{ width: 100%; border-collapse: collapse; }}
   .clock-col {{ width: 132px; vertical-align: middle; }}
   .info-col {{ vertical-align: middle; padding-left: 8px; }}
   .q-main {{ font-weight: 800; line-height: 1.15; }}
   .q-sub {{ font-size: 10pt; text-align: center; font-weight: 700; }}
+  .q-word {{ font-size: 11pt; font-weight: 700; line-height: 1.2; }}
   .cmp-row {{ font-weight: 700; text-align: center; }}
   .bottom-row {{ margin-top: 7px; font-size: 10.5pt; font-weight: 700; text-align: center; }}
   .ampm-tag {{ font-size: 9.5pt; font-weight: 800; margin-left: 4px; }}
-  .opt-box, .tf-box {{ display: inline-block; border: 1.4px solid {primary}; border-radius: 5px; padding: 2px 7px; margin: 0 3px; background: #ffffff; }}
-  .foot {{ position: absolute; left: 12px; right: 12px; bottom: 7px; border-top: 1px solid {muted}; padding-top: 3px; font-size: 8.5pt; color: {muted}; overflow: hidden; }}
+  .opt-box, .tf-box {{
+    display: inline-block;
+    border: 1.4px solid {primary};
+    border-radius: 5px;
+    padding: 2px 7px;
+    margin: 0 3px;
+    background: #ffffff;
+  }}
+  .foot {{
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 7px;
+    border-top: 1px solid {muted};
+    padding-top: 3px;
+    font-size: 8.5pt;
+    color: {muted};
+    overflow: hidden;
+  }}
 </style></head><body>{''.join(sheets)}</body></html>"""
 
 
@@ -452,7 +540,7 @@ st.title("Happy Paws Learning — Worksheet Factory")
 col_ctrl, col_prev = st.columns([1.0, 1.35], gap="large")
 
 with col_ctrl:
-    grade = st.selectbox("Grade Level", ["Pre-K", "K", "1", "2", "3", "4", "5"], index=1)
+    grade = st.selectbox("Grade Level", ["Pre-K", "K", "1", "2", "3", "4", "5"], index=2)
     spec = get_grade_spec(grade)
     topics_all = get_grade_topics(grade)
 
@@ -460,7 +548,7 @@ with col_ctrl:
     selected_topics = (
         topics_all
         if topic_mode == "All 10 Topics"
-        else st.multiselect("Select Topics", topics_all, default=topics_all[:1])
+        else st.multiselect("Select Topics", topics_all, default=topics_all[-1:])
     )
 
     active_topics = selected_topics or topics_all
@@ -476,7 +564,7 @@ with col_ctrl:
     border_name = st.selectbox("Page Border", list(BORDER_STYLES.keys()), index=0)
     ink_saver_bw = st.checkbox("Ink-Saver B&W Mode (All Black & White)", value=True)
     store_name = st.text_input("Store Name", value="Happy Paws Learning")
-    seed = st.number_input("Seed", min_value=1, value=20261222, step=1)
+    seed = st.number_input("Seed", min_value=1, value=20261221, step=1)
 
     gen_btn = st.button(f"Generate {total_pages} Pages + Overlay Answer Key", type="primary", use_container_width=True)
 
