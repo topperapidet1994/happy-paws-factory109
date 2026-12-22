@@ -17,6 +17,7 @@ SHAPE_ITEMS: List[tuple[str, str, int]] = [
     ("heart", "Heart", 0),
 ]
 FRUIT_ICONS: List[str] = ["apple", "orange", "star", "heart"]
+PATTERN_ICONS: List[str] = ["circle", "square", "triangle", "star", "heart"]
 
 
 def _spec_value(spec: Any, key: str, default: Any) -> Any:
@@ -111,7 +112,7 @@ def _gen_problem(
             }
 
         if "pattern" in t:
-            a_icon, b_icon = rng.sample(FRUIT_ICONS + ["circle", "square"], 2)
+            a_icon, b_icon = rng.sample(PATTERN_ICONS, 2)
             seq = [a_icon, b_icon, a_icon, b_icon, a_icon]
             ans_icon = b_icon
             sig = f"pat:{num}:{a_icon}:{b_icon}:{sf}"
@@ -120,21 +121,26 @@ def _gen_problem(
             used_sigs.add(sig)
             if "t/f" in sf:
                 is_true = rng.random() < 0.5
-                shown = ans_icon if is_true else a_icon
+                shown_icon = ans_icon if is_true else a_icon
                 return {
                     "num": num,
                     "kind": "pattern_tf",
                     "seq": seq,
-                    "shown_icon": shown,
+                    "shown_icon": shown_icon,
                     "answer": "True" if is_true else "False",
                 }
-            pool = [a_icon.title(), b_icon.title(), "Star", "Circle", "Triangle"]
+            distractors = [ic for ic in PATTERN_ICONS if ic != ans_icon]
+            rng.shuffle(distractors)
+            picked = [ans_icon] + distractors[:2]
+            rng.shuffle(picked)
+            opts = [{"letter": ["A", "B", "C"][i], "icon": picked[i]} for i in range(3)]
             return {
                 "num": num,
                 "kind": "pattern_mcq",
                 "seq": seq,
-                "options": _mcq(ans_icon.title(), pool, rng),
-                "answer": ans_icon.title(),
+                "options": opts,
+                "answer_icon": ans_icon,
+                "answer": ans_icon,
             }
 
         # 3) Picture Counting & Picture Compare / Math
@@ -487,7 +493,7 @@ def _gen_problem(
             return {"num": num, "kind": "tf", "question": f"{a} {op} {b} = {shown}", "answer": "True" if shown == ans else "False"}
         return {"num": num, "kind": "eq", "left": str(a), "op": op, "right": str(b), "eq": "box", "answer": str(ans)}
 
-    # Topic-aware fallback (never falls back to identical 2 + 3 across the whole page)
+    # Topic-aware fallback
     if "shape" in t:
         pool_items = SHAPE_ITEMS[:4]
         icon, name, _ = pool_items[(num - 1) % len(pool_items)]
@@ -500,13 +506,16 @@ def _gen_problem(
             "answer": name,
         }
     if "pattern" in t:
-        a_icon, b_icon = FRUIT_ICONS[0], FRUIT_ICONS[1]
+        a_icon, b_icon = PATTERN_ICONS[0], PATTERN_ICONS[1]
+        picked = [b_icon, PATTERN_ICONS[2], PATTERN_ICONS[3]]
+        opts = [{"letter": ["A", "B", "C"][i], "icon": picked[i]} for i in range(3)]
         return {
             "num": num,
             "kind": "pattern_mcq",
             "seq": [a_icon, b_icon, a_icon, b_icon, a_icon],
-            "options": _mcq(b_icon.title(), [a_icon.title(), "Star", "Circle"], rng),
-            "answer": b_icon.title(),
+            "options": opts,
+            "answer_icon": b_icon,
+            "answer": b_icon,
         }
     hi = 5 if grade == "Pre-K" else (10 if grade == "K" else 20)
     a = ((num - 1) % max(1, hi - 1)) + 1
