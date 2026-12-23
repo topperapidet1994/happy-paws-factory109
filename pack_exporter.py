@@ -7,7 +7,7 @@ import base64
 import io
 import json
 import zipfile
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from weasyprint import HTML
 
@@ -17,6 +17,29 @@ from product_log import append_product_log
 from qa_verifier import verify_problems
 from score_tracker import build_score_tracker_html
 from tpt_copywriter import build_tpt_listing
+
+
+def _ctx_to_json(ctx: Any) -> str:
+    if hasattr(ctx, "model_dump_json"):
+        return ctx.model_dump_json()
+    if isinstance(ctx, dict):
+        return json.dumps(ctx, ensure_ascii=False)
+    return json.dumps(getattr(ctx, "__dict__", {}), ensure_ascii=False, default=str)
+
+
+def _problems_to_dicts(ctx: Any) -> List[Dict[str, Any]]:
+    probs = getattr(ctx, "problems", None)
+    if probs is None and isinstance(ctx, dict):
+        probs = ctx.get("problems", [])
+    out: List[Dict[str, Any]] = []
+    for p in probs or []:
+        if hasattr(p, "model_dump"):
+            out.append(p.model_dump())
+        elif isinstance(p, dict):
+            out.append(p)
+        else:
+            out.append(dict(getattr(p, "__dict__", {})))
+    return out
 
 
 def build_tpt_pack_zip(
@@ -33,7 +56,7 @@ def build_tpt_pack_zip(
     has_visuals: bool = True,
 ) -> bytes:
     """
-    items: list of dict -> {topic, variant, ctx: WorksheetContext}
+    items: list of dict -> {topic, variant, ctx: WorksheetContext | dict}
     """
     buf = io.BytesIO()
     manifest: List[Dict] = []
@@ -47,15 +70,15 @@ def build_tpt_pack_zip(
         for it in items:
             topic = it["topic"]
             variant = it["variant"]
-            ctx: WorksheetContext = it["ctx"]
-            ctx_json = ctx.model_dump_json()
+            ctx: Any = it["ctx"]
+            ctx_json = _ctx_to_json(ctx)
 
             w_pdf = render_pdf_fn("worksheet.html", ctx_json)
             a_pdf = render_pdf_fn("answer_key.html", ctx_json)
             thumbs = pdf_to_png_fn(w_pdf, 130)
             thumb_png = thumbs[0] if thumbs else b""
 
-            qa = verify_problems([p.model_dump() for p in ctx.problems])
+            qa = verify_problems(_problems_to_dicts(ctx))
             if not qa["passed"]:
                 all_qa_passed = False
 
@@ -69,7 +92,7 @@ def build_tpt_pack_zip(
                 zf.writestr(f"Thumbnails/{slug}_page1.png", thumb_png)
                 if first_thumb is None:
                     first_thumb = thumb_png
-                    cover_ctx = ctx
+                    cover_ctx = ctx if isinstance(ctx, WorksheetContext) else None
 
             manifest.append(
                 {
