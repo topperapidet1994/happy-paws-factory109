@@ -230,38 +230,50 @@ def _gen_problem(
             else:
                 minute = rng.choice([0, 15, 30, 45])
             period = rng.choice(["AM", "PM"])
-            clean = f"{hour}:{minute:02d}"
-            sig = f"clk:{num}:{hour}:{minute}:{period}:{sf}"
+            hour_disp = 12 if hour % 12 == 0 else hour % 12
+            clean = f"{hour_disp}:{minute:02d}"
+            sig = f"clk:{num}:{hour_disp}:{minute}:{period}:{sf}"
             if sig in used_sigs:
                 continue
             used_sigs.add(sig)
             if "t/f" in sf:
                 is_true = rng.random() < 0.5
-                alt_h = 12 if hour == 1 else hour - 1
+                alt_h = 12 if hour_disp == 1 else hour_disp - 1
                 return {
                     "num": num,
                     "kind": "clock_tf",
-                    "clock_hour": hour,
+                    "clock_hour": hour_disp,
                     "clock_minute": minute,
                     "period": period,
                     "shown_time": clean if is_true else f"{alt_h}:{minute:02d}",
                     "answer": "True" if is_true else "False",
                 }
             if "mcq" in sf:
+                prev_h = 12 if hour_disp == 1 else hour_disp - 1
+                next_h = 1 if hour_disp == 12 else hour_disp + 1
+                alt_m = (minute + 30) % 60
+                candidates = [
+                    f"{prev_h}:{minute:02d}",
+                    f"{next_h}:{minute:02d}",
+                    f"{hour_disp}:{alt_m:02d}",
+                ]
                 return {
                     "num": num,
                     "kind": "clock_mcq",
-                    "clock_hour": hour,
+                    "clock_hour": hour_disp,
                     "clock_minute": minute,
                     "period": period,
-                    "options": _mcq(
-                        clean,
-                        [f"{hour}:{(minute + 30) % 60:02d}", f"{hour}:60", f"{12 if hour == 1 else hour - 1}:{minute:02d}"],
-                        rng,
-                    ),
+                    "options": _mcq(clean, candidates, rng),
                     "answer": f"{clean} {period}",
                 }
-            return {"num": num, "kind": "clock_write", "clock_hour": hour, "clock_minute": minute, "period": period, "answer": f"{clean} {period}"}
+            return {
+                "num": num,
+                "kind": "clock_write",
+                "clock_hour": hour_disp,
+                "clock_minute": minute,
+                "period": period,
+                "answer": f"{clean} {period}",
+            }
 
         # 5) Number Lines
         if "number line" in t or "number line" in sf:
@@ -301,7 +313,14 @@ def _gen_problem(
                 shown = frac if is_true else f"{min(den, shaded + 1)}/{den}"
                 return {"num": num, "kind": "fraction_tf", "den": den, "shaded": shaded, "shown": shown, "answer": "True" if is_true else "False"}
             if "mcq" in sf:
-                return {"num": num, "kind": "fraction_mcq", "den": den, "shaded": shaded, "options": _mcq(frac, [f"1/{den}", f"{den-shaded}/{den}", f"{shaded}/{den+1}"], rng), "answer": frac}
+                return {
+                    "num": num,
+                    "kind": "fraction_mcq",
+                    "den": den,
+                    "shaded": shaded,
+                    "options": _mcq(frac, [f"1/{den}", f"{den-shaded}/{den}", f"{shaded}/{den+1}"], rng),
+                    "answer": frac,
+                }
             return {"num": num, "kind": "fraction", "den": den, "shaded": shaded, "answer": frac}
 
         # 7) Skip Counting
@@ -315,7 +334,13 @@ def _gen_problem(
                 continue
             used_sigs.add(sig)
             if "mcq" in sf:
-                return {"num": num, "kind": "mcq", "question": f"{seq[0]}, {seq[1]}, {seq[2]}, ___", "options": _mcq(str(ans), [str(ans + step), str(ans - step), str(ans + 2)], rng), "answer": str(ans)}
+                return {
+                    "num": num,
+                    "kind": "mcq",
+                    "question": f"{seq[0]}, {seq[1]}, {seq[2]}, ___",
+                    "options": _mcq(str(ans), [str(ans + step), str(ans - step), str(ans + 2)], rng),
+                    "answer": str(ans),
+                }
             return {"num": num, "kind": "skip_count", "seq": seq, "answer": str(ans)}
 
         # 8) Place Value
@@ -332,7 +357,13 @@ def _gen_problem(
                 shown = tens if is_true else (tens + 1) % 10
                 return {"num": num, "kind": "tf", "question": f"In {val}, tens digit is {shown}.", "answer": "True" if is_true else "False"}
             if "mcq" in sf:
-                return {"num": num, "kind": "mcq", "question": f"Tens digit in {val}?", "options": _mcq(str(tens), [str(ones), str((tens + 1) % 10), str((tens + 2) % 10)], rng), "answer": str(tens)}
+                return {
+                    "num": num,
+                    "kind": "mcq",
+                    "question": f"Tens digit in {val}?",
+                    "options": _mcq(str(tens), [str(ones), str((tens + 1) % 10), str((tens + 2) % 10)], rng),
+                    "answer": str(tens),
+                }
             return {"num": num, "kind": "place_value", "prompt": f"{val} = ___ tens + {ones} ones", "answer": str(tens)}
 
         # 9) Compare Numbers & Expressions
@@ -365,7 +396,13 @@ def _gen_problem(
                 continue
             used_sigs.add(sig)
             if "mcq" in sf:
-                return {"num": num, "kind": "mcq", "question": f"Round {val} to {base}", "options": _mcq(str(ans), [str(ans + base), str(max(0, ans - base)), str(val)], rng), "answer": str(ans)}
+                return {
+                    "num": num,
+                    "kind": "mcq",
+                    "question": f"Round {val} to {base}",
+                    "options": _mcq(str(ans), [str(ans + base), str(max(0, ans - base)), str(val)], rng),
+                    "answer": str(ans),
+                }
             if "t/f" in sf:
                 shown = ans if rng.random() < 0.5 else ans + base
                 return {"num": num, "kind": "tf", "question": f"{val} rounds to {shown} (nearest {base})", "answer": "True" if shown == ans else "False"}
@@ -381,7 +418,13 @@ def _gen_problem(
                 continue
             used_sigs.add(sig)
             if "mcq" in sf:
-                return {"num": num, "kind": "mcq", "question": f"{expr} = ?", "options": _mcq(str(ans), [str((a + b) * c), str(ans + 1), str(ans - 1)], rng), "answer": str(ans)}
+                return {
+                    "num": num,
+                    "kind": "mcq",
+                    "question": f"{expr} = ?",
+                    "options": _mcq(str(ans), [str((a + b) * c), str(ans + 1), str(ans - 1)], rng),
+                    "answer": str(ans),
+                }
             return {"num": num, "kind": "order_ops", "expr": expr, "answer": str(ans)}
 
         # 12) Area / Perimeter / Volume
@@ -402,7 +445,13 @@ def _gen_problem(
                 continue
             used_sigs.add(sig)
             if "mcq" in sf:
-                return {"num": num, "kind": "mcq", "question": q, "options": _mcq(str(ans), [str(ans + w), str(max(1, ans - 2)), str(w + h)], rng), "answer": str(ans)}
+                return {
+                    "num": num,
+                    "kind": "mcq",
+                    "question": q,
+                    "options": _mcq(str(ans), [str(ans + w), str(max(1, ans - 2)), str(w + h)], rng),
+                    "answer": str(ans),
+                }
             return {"num": num, "kind": "geo_measure", "prompt": q, "answer": str(ans)}
 
         # 13) Missing Addend / Factor
@@ -439,17 +488,26 @@ def _gen_problem(
                 continue
             used_sigs.add(sig)
             if "mcq" in sf:
-                return {"num": num, "kind": "mcq", "question": f"{expr} = ?", "options": _mcq(str(ans), [str(ans + b), str(max(1, ans - b)), str(a + b)], rng), "answer": str(ans)}
+                return {
+                    "num": num,
+                    "kind": "mcq",
+                    "question": f"{expr} = ?",
+                    "options": _mcq(str(ans), [str(ans + b), str(max(1, ans - b)), str(a + b)], rng),
+                    "answer": str(ans),
+                }
             if "t/f" in sf:
                 shown = ans if rng.random() < 0.5 else ans + 1
                 return {"num": num, "kind": "tf", "question": f"{expr} = {shown}", "answer": "True" if shown == ans else "False"}
-            return {"num": num, "kind": "eq", "left": expr.split(" ")[0], "op": expr.split(" ")[1], "right": expr.split(" ")[2], "eq": "box", "answer": str(ans)}
+            parts = expr.split(" ")
+            return {"num": num, "kind": "eq", "left": parts[0], "op": parts[1], "right": parts[2], "eq": "box", "answer": str(ans)}
 
         # 15) Decimals
         if "decimal" in t:
             a = round(rng.uniform(1.1, 19.9), 1)
             b = round(rng.uniform(0.5, 9.5), 1)
-            is_sub = "subtract" in t and a > b
+            is_sub = "subtract" in t
+            if is_sub and a < b:
+                a, b = b, a
             ans = round(a - b if is_sub else a + b, 1)
             op = "-" if is_sub else "+"
             sig = f"dec:{num}:{a}:{op}:{b}"
@@ -457,8 +515,27 @@ def _gen_problem(
                 continue
             used_sigs.add(sig)
             if "mcq" in sf:
-                return {"num": num, "kind": "mcq", "question": f"{a} {op} {b} = ?", "options": _mcq(str(ans), [str(round(ans + 0.1, 1)), str(round(ans - 0.1, 1)), str(round(ans + 1.0, 1))], rng), "answer": str(ans)}
-            return {"num": num, "kind": "eq", "left": str(a), "op": op, "right": str(b), "eq": "box", "answer": str(ans)}
+                distractors = [
+                    f"{round(ans + 0.1, 1):.1f}",
+                    f"{max(0.0, round(ans - 0.1, 1)):.1f}",
+                    f"{round(ans + 1.0, 1):.1f}",
+                ]
+                return {
+                    "num": num,
+                    "kind": "mcq",
+                    "question": f"{a:.1f} {op} {b:.1f} = ?",
+                    "options": _mcq(f"{ans:.1f}", distractors, rng),
+                    "answer": f"{ans:.1f}",
+                }
+            return {
+                "num": num,
+                "kind": "eq",
+                "left": f"{a:.1f}",
+                "op": op,
+                "right": f"{b:.1f}",
+                "eq": "box",
+                "answer": f"{ans:.1f}",
+            }
 
         # 16) Word Problems
         if "word problem" in t:
@@ -473,7 +550,13 @@ def _gen_problem(
                 continue
             used_sigs.add(sig)
             if "mcq" in sf:
-                return {"num": num, "kind": "mcq", "question": q, "options": _mcq(str(ans), [str(ans + 1), str(max(0, ans - 1)), str(a + b + 1)], rng), "answer": str(ans)}
+                return {
+                    "num": num,
+                    "kind": "mcq",
+                    "question": q,
+                    "options": _mcq(str(ans), [str(ans + 1), str(max(0, ans - 1)), str(a + b + 1)], rng),
+                    "answer": str(ans),
+                }
             return {"num": num, "kind": "word", "question": q, "answer": str(ans)}
 
         # 17) Standard Add / Subtract fallback with grade-scaled range
@@ -487,7 +570,13 @@ def _gen_problem(
             continue
         used_sigs.add(sig)
         if "mcq" in sf:
-            return {"num": num, "kind": "mcq", "question": f"{a} {op} {b} = ?", "options": _mcq(str(ans), [str(ans + 1), str(max(0, ans - 1)), str(ans + 2)], rng), "answer": str(ans)}
+            return {
+                "num": num,
+                "kind": "mcq",
+                "question": f"{a} {op} {b} = ?",
+                "options": _mcq(str(ans), [str(ans + 1), str(max(0, ans - 1)), str(ans + 2)], rng),
+                "answer": str(ans),
+            }
         if "t/f" in sf:
             shown = ans if rng.random() < 0.5 else ans + 1
             return {"num": num, "kind": "tf", "question": f"{a} {op} {b} = {shown}", "answer": "True" if shown == ans else "False"}
