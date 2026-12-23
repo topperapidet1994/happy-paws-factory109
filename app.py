@@ -1,15 +1,17 @@
 """
 app.py
 Happy Paws Learning — Worksheet Factory (Complete)
-(Single-Page Lock + Zero Overlap + In-Box Answer Keys + All Pre-K to Grade 5 Topics)
+(Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP)
 """
 import base64
 from functools import lru_cache
 import io
+import json
 import math
+import os
 import random
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 from PIL import Image, ImageDraw, ImageFont
 import streamlit as st
 from weasyprint import HTML
@@ -22,6 +24,10 @@ from curriculum_us_v6 import (
     get_grade_topics,
 )
 from engine_v6 import generate_pages_v6
+from fonts_setup import build_font_face_css
+from models import LayoutConfig, MetaConfig, ProblemItem, ThemeConfig, WorksheetContext
+from pack_exporter import build_tpt_pack_zip
+from qa_verifier import verify_v6_pages
 
 try:
     import pymupdf as _pdfmod
@@ -35,7 +41,7 @@ def _spec_value(spec: Any, key: str, default: Any) -> Any:
     return getattr(spec, key, default)
 
 
-def _eval_expr_text(expr: str) -> int | None:
+def _eval_expr_text(expr: str) -> Optional[int]:
     clean = str(expr).replace("−", "-").strip()
     m = re.fullmatch(r"\s*(-?\d+)\s*([+\-])\s*(-?\d+)\s*", clean)
     if not m:
@@ -111,7 +117,7 @@ def _split_title_two_lines(topic: str, max_chars_per_line: int = 28) -> List[str
     return lines[:2]
 
 
-def _format_title_html(topic: str, grade: str) -> tuple[str, int]:
+def _format_title_html(topic: str, grade: str) -> Tuple[str, int]:
     lines = _split_title_two_lines(topic, max_chars_per_line=28 if grade == "K" else 32)
     longest = max(len(x) for x in lines)
     base_pt = 20 if grade == "K" else 18
@@ -272,7 +278,7 @@ def _fraction_svg(den: int, shaded: int, color: str) -> str:
     return "".join(parts)
 
 
-def _number_line_svg(max_nl: int, color: str, start_v: int = 0, end_v: int | None = None) -> str:
+def _number_line_svg(max_nl: int, color: str, start_v: int = 0, end_v: Optional[int] = None) -> str:
     w, h = 290, 56
     left_x, right_x = 14, w - 14
     span = right_x - left_x
@@ -466,7 +472,7 @@ def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: i
     return pages
 
 
-def _parse_nl_jump(item: Dict[str, Any]) -> tuple[int, int | None]:
+def _parse_nl_jump(item: Dict[str, Any]) -> Tuple[int, Optional[int]]:
     expr = str(item.get("expr", ""))
     ans_raw = str(item.get("answer", "")).strip()
     end_v = int(ans_raw) if ans_raw.isdigit() else None
@@ -488,6 +494,7 @@ def _build_worksheet_html(
     primary = "#000000" if ink_saver_bw else "#1e3a8a"
     muted = "#000000" if ink_saver_bw else "#475569"
     ans_color = "#b91c1c"
+    font_css = build_font_face_css(fonts_dir="assets/fonts", include_google_fallback=not ink_saver_bw)
 
     sheets: List[str] = []
     for p in pages:
@@ -681,6 +688,7 @@ def _build_worksheet_html(
 
     return f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><style>
+  {font_css}
   *, *::before, *::after {{ box-sizing: border-box; }}
   @page {{ size: 8.5in 11in; margin: 0.24in; }}
   body {{ margin: 0; font-family: "{font_family}", "Comic Neue", Arial, sans-serif; color: {primary}; background: #ffffff; }}
@@ -758,12 +766,128 @@ def _merge_pdfs(pdf_list: List[bytes]) -> bytes:
         out.close()
 
 
-def _pdf_page1_png(pdf_bytes: bytes, dpi: int = 125) -> bytes:
+def _pdf_pages_png(pdf_bytes: bytes, dpi: int = 125) -> List[bytes]:
     doc = _pdfmod.open(stream=pdf_bytes, filetype="pdf")
     try:
-        return doc[0].get_pixmap(dpi=dpi).tobytes("png")
+        return [page.get_pixmap(dpi=dpi).tobytes("png") for page in doc]
     finally:
         doc.close()
+
+
+@st.cache_data(show_spinner=False)
+def _cached_preview_png(
+    grade: str,
+    topics_key: Tuple[str, ...],
+    subformats_key: Tuple[str, ...],
+    seed: int,
+    store_name: str,
+    font_family: str,
+    border_name: str,
+    ink_saver_bw: bool,
+    answer_mode: bool,
+) -> bytes:
+    pages = _attach_periods_and_answers(
+        generate_pages_v6(grade, list(topics_key), list(subformats_key), 1, seed),
+        grade,
+        seed,
+    )
+    html = _build_worksheet_html(pages, store_name, font_family, border_name, ink_saver_bw, answer_mode=answer_mode)
+    pdf_bytes = HTML(string=html, base_url=".").write_pdf()
+    imgs = _pdf_pages_png(pdf_bytes, dpi=125)
+    return imgs[0] if imgs else b""
+
+
+def _page_to_context(page: Dict[str, Any], store_name: str, font_family: str, ink_saver_bw: bool) -> WorksheetContext:
+    probs = [
+        ProblemItem(
+            number=int(pr.get("num", idx + 1)),
+            question=str(pr.get("question") or pr.get("expr") or pr.get("prompt") or pr.get("kind", "")),
+            answer=str(pr.get("answer", "")),
+            skill_tag=str(pr.get("kind", "core")),
+        )
+        for idx, pr in enumerate(page.get("problems", []))
+    ]
+    return WorksheetContext(
+        problems=probs,
+        theme=ThemeConfig(
+            primary="#000000" if ink_saver_bw else "#2c5aa0",
+            accent_bg="#f8fafc" if ink_saver_bw else "#e8f0fb",
+            text="#000000" if ink_saver_bw else "#1a1a1a",
+            font_family=font_family,
+        ),
+        layout=LayoutConfig(columns=2, show_visual=True),
+        meta=MetaConfig(
+            title=str(page.get("topic", "Worksheet")),
+            badge=f"Grade {page.get('grade', '')}",
+            footer_left=f"© {store_name}",
+        ),
+    )
+
+
+def _build_zip_from_pages(
+    pages_data: List[Dict[str, Any]],
+    ws_pdf: bytes,
+    key_pdf: bytes,
+    cover_png: bytes,
+    store_name: str,
+    grade: str,
+    active_topics: List[str],
+    probs_per_page: int,
+    ink_saver_bw: bool,
+    font_family: str,
+) -> bytes:
+    ws_doc = _pdfmod.open(stream=ws_pdf, filetype="pdf")
+    key_doc = _pdfmod.open(stream=key_pdf, filetype="pdf")
+    try:
+        ws_pages = [ws_doc[i : i + 1].tobytes() for i in range(len(ws_doc))]
+        key_pages = [key_doc[i : i + 1].tobytes() for i in range(len(key_doc))]
+    finally:
+        ws_doc.close()
+        key_doc.close()
+
+    items: List[Dict[str, Any]] = []
+    for idx, page in enumerate(pages_data):
+        ctx = _page_to_context(page, store_name, font_family, ink_saver_bw)
+        items.append({"topic": str(page.get("topic", "Math")), "variant": idx + 1, "ctx": ctx})
+
+    def _render_pdf(template_name: str, ctx_json: str) -> bytes:
+        if template_name == "worksheet.html":
+            payload = json.loads(ctx_json)
+            title = payload.get("meta", {}).get("title", "")
+            match_idx = next((i for i, p in enumerate(pages_data) if str(p.get("topic")) == title), 0)
+            return ws_pages[min(match_idx, len(ws_pages) - 1)]
+        if template_name == "answer_key.html":
+            payload = json.loads(ctx_json)
+            title = payload.get("meta", {}).get("title", "")
+            match_idx = next((i for i, p in enumerate(pages_data) if str(p.get("topic")) == title), 0)
+            return key_pages[min(match_idx, len(key_pages) - 1)]
+        if template_name == "cover_1x1.html":
+            c_doc = _pdfmod.open()
+            try:
+                img_page = c_doc.new_page(width=540, height=540)
+                img_page.insert_image(img_page.rect, stream=cover_png)
+                return c_doc.tobytes()
+            finally:
+                c_doc.close()
+        return ws_pdf
+
+    def _pdf_to_png(pdf_bytes: bytes, dpi: int = 130) -> List[bytes]:
+        return _pdf_pages_png(pdf_bytes, dpi=dpi)
+
+    log_file = os.environ.get("HAPPY_PAWS_LOG_PATH", "/tmp/happy_paws_product_log.csv")
+    return build_tpt_pack_zip(
+        items=items,
+        render_pdf_fn=_render_pdf,
+        pdf_to_png_fn=_pdf_to_png,
+        store_name=store_name,
+        grade=grade,
+        difficulty="Standard",
+        topics=active_topics,
+        variants_per_topic=1,
+        problems_per_sheet=probs_per_page,
+        log_path=log_file,
+        has_visuals=True,
+    )
 
 
 st.set_page_config(page_title="Happy Paws Learning — Worksheet Factory", layout="wide")
@@ -774,6 +898,7 @@ col_ctrl, col_prev = st.columns([1.0, 1.35], gap="large")
 with col_ctrl:
     grade = st.selectbox("Grade Level", ["Pre-K", "K", "1", "2", "3", "4", "5"], index=2)
     spec = get_grade_spec(grade)
+    probs_per_page = int(_spec_value(spec, "problems_per_page", 10))
     topics_all = get_grade_topics(grade)
 
     topic_mode = st.radio("Topics", ["All 10 Topics", "Pick Specific"], horizontal=True)
@@ -803,18 +928,19 @@ with col_ctrl:
 
 with col_prev:
     st.subheader("Live Preview (Page 1)")
-    prev_pages = _attach_periods_and_answers(
-        generate_pages_v6(grade, active_topics, selected_sfs, 1, int(seed)),
-        grade,
-        int(seed),
+    prev_png = _cached_preview_png(
+        grade=grade,
+        topics_key=tuple(active_topics),
+        subformats_key=tuple(selected_sfs),
+        seed=int(seed),
+        store_name=store_name,
+        font_family=font_family,
+        border_name=border_name,
+        ink_saver_bw=ink_saver_bw,
+        answer_mode=show_key_preview,
     )
-    prev_pdf = HTML(
-        string=_build_worksheet_html(
-            prev_pages, store_name, font_family, border_name, ink_saver_bw, answer_mode=show_key_preview
-        ),
-        base_url=".",
-    ).write_pdf()
-    st.image(_pdf_page1_png(prev_pdf, dpi=125), use_container_width=True)
+    if prev_png:
+        st.image(prev_png, use_container_width=True)
 
 if gen_btn:
     with st.spinner(f"Generating {total_pages} single-page sheets + In-Box Answer Key..."):
@@ -823,6 +949,7 @@ if gen_btn:
             grade,
             int(seed),
         )
+        qa_v6 = verify_v6_pages(pages_data, expected_per_page=probs_per_page)
         ws_pdf = HTML(
             string=_build_worksheet_html(pages_data, store_name, font_family, border_name, ink_saver_bw, answer_mode=False),
             base_url=".",
@@ -833,38 +960,82 @@ if gen_btn:
         ).write_pdf()
         tpt_pack_pdf = _merge_pdfs([ws_pdf, key_pdf])
         cover_png = _build_tpt_cover_png(grade, active_topics[0], int(total_pages), store_name=store_name)
+        zip_pack = _build_zip_from_pages(
+            pages_data=pages_data,
+            ws_pdf=ws_pdf,
+            key_pdf=key_pdf,
+            cover_png=cover_png,
+            store_name=store_name,
+            grade=grade,
+            active_topics=active_topics,
+            probs_per_page=probs_per_page,
+            ink_saver_bw=ink_saver_bw,
+            font_family=font_family,
+        )
+        st.session_state["last_pack"] = {
+            "grade": grade,
+            "total_pages": int(total_pages),
+            "seed": int(seed),
+            "qa": qa_v6,
+            "tpt_pack_pdf": tpt_pack_pdf,
+            "ws_pdf": ws_pdf,
+            "key_pdf": key_pdf,
+            "cover_png": cover_png,
+            "zip_pack": zip_pack,
+        }
 
-    st.success(f"Ready: {total_pages} worksheets + {total_pages} in-box answer key pages.")
-    c1, c2, c3, c4 = st.columns(4)
+pack = st.session_state.get("last_pack")
+if pack:
+    qa = pack["qa"]
+    if qa["passed"]:
+        st.success(
+            f"Ready: {pack['total_pages']} worksheets + {pack['total_pages']} in-box answer key pages "
+            f"(QA passed · {qa['warning_count']} warnings)."
+        )
+    else:
+        st.warning(f"QA found {qa['error_count']} error(s) — review before listing on TPT.")
+
+    c1, c2, c3, c4, c5 = st.columns(5)
+    g_slug = pack["grade"].lower()
+    p_cnt = pack["total_pages"]
+    s_val = pack["seed"]
     with c1:
         st.download_button(
-            "Download TPT Pack",
-            data=tpt_pack_pdf,
-            file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_pack_seed{int(seed)}.pdf",
-            mime="application/pdf",
+            "TPT ZIP Pack",
+            data=pack["zip_pack"],
+            file_name=f"happy_paws_g{g_slug}_{p_cnt}p_seed{s_val}.zip",
+            mime="application/zip",
             use_container_width=True,
         )
     with c2:
         st.download_button(
-            "Worksheets Only",
-            data=ws_pdf,
-            file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_seed{int(seed)}.pdf",
+            "TPT Pack PDF",
+            data=pack["tpt_pack_pdf"],
+            file_name=f"happy_paws_g{g_slug}_{p_cnt}p_pack_seed{s_val}.pdf",
             mime="application/pdf",
             use_container_width=True,
         )
     with c3:
         st.download_button(
-            "Answer Key (In-Box)",
-            data=key_pdf,
-            file_name=f"happy_paws_g{grade.lower()}_{total_pages}p_answer_key.pdf",
+            "Worksheets Only",
+            data=pack["ws_pdf"],
+            file_name=f"happy_paws_g{g_slug}_{p_cnt}p_seed{s_val}.pdf",
             mime="application/pdf",
             use_container_width=True,
         )
     with c4:
         st.download_button(
-            "TPT Cover (1:1)",
-            data=cover_png,
-            file_name=f"happy_paws_g{grade.lower()}_cover_1x1.png",
+            "Answer Key",
+            data=pack["key_pdf"],
+            file_name=f"happy_paws_g{g_slug}_{p_cnt}p_answer_key.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
+    with c5:
+        st.download_button(
+            "TPT Cover 1:1",
+            data=pack["cover_png"],
+            file_name=f"happy_paws_g{g_slug}_cover_1x1.png",
             mime="image/png",
             use_container_width=True,
         )
