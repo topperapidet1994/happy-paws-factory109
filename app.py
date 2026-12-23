@@ -766,6 +766,22 @@ def _merge_pdfs(pdf_list: List[bytes]) -> bytes:
         out.close()
 
 
+def _split_pdf_pages(pdf_bytes: bytes) -> List[bytes]:
+    src = _pdfmod.open(stream=pdf_bytes, filetype="pdf")
+    out_pages: List[bytes] = []
+    try:
+        for i in range(len(src)):
+            single = _pdfmod.open()
+            try:
+                single.insert_pdf(src, from_page=i, to_page=i)
+                out_pages.append(single.tobytes())
+            finally:
+                single.close()
+        return out_pages
+    finally:
+        src.close()
+
+
 def _pdf_pages_png(pdf_bytes: bytes, dpi: int = 125) -> List[bytes]:
     doc = _pdfmod.open(stream=pdf_bytes, filetype="pdf")
     try:
@@ -836,14 +852,8 @@ def _build_zip_from_pages(
     ink_saver_bw: bool,
     font_family: str,
 ) -> bytes:
-    ws_doc = _pdfmod.open(stream=ws_pdf, filetype="pdf")
-    key_doc = _pdfmod.open(stream=key_pdf, filetype="pdf")
-    try:
-        ws_pages = [ws_doc[i : i + 1].tobytes() for i in range(len(ws_doc))]
-        key_pages = [key_doc[i : i + 1].tobytes() for i in range(len(key_doc))]
-    finally:
-        ws_doc.close()
-        key_doc.close()
+    ws_pages = _split_pdf_pages(ws_pdf)
+    key_pages = _split_pdf_pages(key_pdf)
 
     items: List[Dict[str, Any]] = []
     for idx, page in enumerate(pages_data):
@@ -855,12 +865,12 @@ def _build_zip_from_pages(
             payload = json.loads(ctx_json)
             title = payload.get("meta", {}).get("title", "")
             match_idx = next((i for i, p in enumerate(pages_data) if str(p.get("topic")) == title), 0)
-            return ws_pages[min(match_idx, len(ws_pages) - 1)]
+            return ws_pages[min(match_idx, len(ws_pages) - 1)] if ws_pages else b""
         if template_name == "answer_key.html":
             payload = json.loads(ctx_json)
             title = payload.get("meta", {}).get("title", "")
             match_idx = next((i for i, p in enumerate(pages_data) if str(p.get("topic")) == title), 0)
-            return key_pages[min(match_idx, len(key_pages) - 1)]
+            return key_pages[min(match_idx, len(key_pages) - 1)] if key_pages else b""
         if template_name == "cover_1x1.html":
             c_doc = _pdfmod.open()
             try:
