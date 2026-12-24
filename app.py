@@ -1,7 +1,7 @@
 """
 app.py
 Happy Paws Learning — Worksheet Factory (Complete)
-(Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP + Topic-Scoped Kid-Sized Same-Group Custom Visuals)
+(Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP + Topic-Scoped Custom Visuals + Topic Pacing & Sub-format Planner)
 """
 import base64
 from functools import lru_cache
@@ -13,6 +13,7 @@ import random
 import re
 from typing import Any, Dict, List, Optional, Tuple
 from PIL import Image, ImageDraw, ImageFont
+import pandas as pd
 import streamlit as st
 from weasyprint import HTML
 
@@ -110,6 +111,58 @@ def _custom_picture_group_html(
     ]
     rows = ["<tr>" + "".join(cells[i : i + eff_cols]) + "</tr>" for i in range(0, len(cells), eff_cols)]
     return f"<table style='margin:0 auto;border-collapse:collapse;'>{''.join(rows)}</table>"
+
+
+def _allocate_topic_pages(
+    ordered_topics: List[str],
+    total_pages: int,
+    custom_counts: Optional[Dict[str, int]] = None,
+    pacing_mode: str = "Auto Split (Equal)",
+) -> List[Tuple[str, int]]:
+    if not ordered_topics:
+        return []
+    total = max(1, int(total_pages))
+
+    if pacing_mode == "Custom Pages per Topic" and custom_counts:
+        raw = [(t, max(0, int(custom_counts.get(t, 0)))) for t in ordered_topics]
+        sum_raw = sum(c for _, c in raw)
+        if sum_raw > 0:
+            # ปรับสัดส่วนให้รวมเท่ากับ total_pages พอดีโดยคงลำดับเดิม
+            scaled = [int(math.floor(c * total / sum_raw)) for _, c in raw]
+            rem = total - sum(scaled)
+            order_idx = sorted(range(len(raw)), key=lambda i: (raw[i][1] * total / sum_raw) - scaled[i], reverse=True)
+            for i in range(rem):
+                scaled[order_idx[i % len(scaled)]] += 1
+            return [(ordered_topics[i], scaled[i]) for i in range(len(ordered_topics)) if scaled[i] > 0]
+
+    n = len(ordered_topics)
+    base = total // n
+    rem = total % n
+    alloc: List[Tuple[str, int]] = []
+    for i, t in enumerate(ordered_topics):
+        cnt = base + (1 if i < rem else 0)
+        if cnt > 0:
+            alloc.append((t, cnt))
+    return alloc
+
+
+def _generate_planned_pages(
+    grade: str,
+    topic_plan: List[Tuple[str, int]],
+    subformats: List[str],
+    seed: int,
+) -> List[Dict[str, Any]]:
+    combined: List[Dict[str, Any]] = []
+    for idx, (topic, count) in enumerate(topic_plan):
+        if count <= 0:
+            continue
+        topic_sfs = [sf for sf in subformats if sf in allowed_subformats(topic)] or allowed_subformats(topic)
+        chunk = generate_pages_v6(grade, [topic], topic_sfs, int(count), int(seed) + idx * 97)
+        combined.extend(chunk)
+
+    for p_idx, page in enumerate(combined, start=1):
+        page["page_num"] = p_idx
+    return combined
 
 
 def _spec_value(spec: Any, key: str, default: Any) -> Any:
@@ -903,7 +956,7 @@ def _pdf_pages_png(pdf_bytes: bytes, dpi: int = 125) -> List[bytes]:
 @st.cache_data(show_spinner=False)
 def _cached_preview_png(
     grade: str,
-    topics_key: Tuple[str, ...],
+    plan_key: Tuple[Tuple[str, int], ...],
     subformats_key: Tuple[str, ...],
     seed: int,
     store_name: str,
@@ -913,8 +966,9 @@ def _cached_preview_png(
     answer_mode: bool,
     custom_uris_key: Tuple[str, ...],
 ) -> bytes:
+    first_plan = plan_key[:1] if plan_key else ((get_grade_topics(grade)[0], 1),)
     pages = _attach_periods_and_answers(
-        generate_pages_v6(grade, list(topics_key), list(subformats_key), 1, seed),
+        _generate_planned_pages(grade, list(first_plan), list(subformats_key), seed),
         grade,
         seed,
     )
@@ -1031,19 +1085,69 @@ with col_ctrl:
     topics_all = get_grade_topics(grade)
 
     topic_mode = st.radio("Topics", ["All 10 Topics", "Pick Specific"], horizontal=True)
-    selected_topics = (
+    raw_selected_topics = (
         topics_all
         if topic_mode == "All 10 Topics"
-        else st.multiselect("Select Topics", topics_all, default=topics_all[-1:])
+        else st.multiselect("Select Topics", topics_all, default=topics_all[:3] if len(topics_all) >= 3 else topics_all)
     )
+    base_topics = raw_selected_topics or topics_all
 
-    active_topics = selected_topics or topics_all
-    valid_sfs = allowed_subformats(active_topics[0])
-    selected_sfs = st.multiselect(
-        f"Sub-formats for '{active_topics[0]}' (matched to topic)",
-        options=valid_sfs,
-        default=valid_sfs,
+    # กำหนดลำดับหัวข้อที่จะขึ้นก่อน
+    ordered_topics = st.multiselect(
+        "Topic Order (First = Starts First)",
+        options=base_topics,
+        default=base_topics,
+    ) or base_topics
+
+    # เลือกหัวข้อย่อยและจำกัดจำนวนหัวข้อย่อยต่อเรื่อง
+    valid_sfs = allowed_subformats(ordered_topics[0])
+    max_sf_count = st.slider(
+        "Max Sub-formats per Topic",
+        min_value=1,
+        max_value=max(1, len(valid_sfs)),
+        value=len(valid_sfs),
     )
+    picked_sfs = st.multiselect(
+        f"Sub-formats for '{ordered_topics[0]}'",
+        options=valid_sfs,
+        default=valid_sfs[:max_sf_count],
+    )
+    selected_sfs = (picked_sfs or valid_sfs)[:max_sf_count]
+
+    total_pages = st.selectbox("Pages (10 to 100, step 10)", list(range(10, 101, 10)), index=2)
+
+    pacing_mode = st.radio(
+        "Page Allocation Mode",
+        ["Auto Split (Equal)", "Custom Pages per Topic"],
+        horizontal=True,
+    )
+    custom_counts: Dict[str, int] = {}
+    if pacing_mode == "Custom Pages per Topic":
+        default_eq = max(1, int(total_pages) // max(1, len(ordered_topics)))
+        df_plan = pd.DataFrame(
+            [{"Topic": t, "Pages": default_eq} for t in ordered_topics]
+        )
+        edited_plan = st.data_editor(
+            df_plan,
+            hide_index=True,
+            use_container_width=True,
+            column_config={
+                "Topic": st.column_config.TextColumn(disabled=True),
+                "Pages": st.column_config.NumberColumn(min_value=0, max_value=100, step=1),
+            },
+        )
+        custom_counts = {
+            str(r["Topic"]): int(r["Pages"])
+            for _, r in edited_plan.iterrows()
+        }
+
+    topic_plan = _allocate_topic_pages(
+        ordered_topics=ordered_topics,
+        total_pages=int(total_pages),
+        custom_counts=custom_counts if pacing_mode == "Custom Pages per Topic" else None,
+        pacing_mode=pacing_mode,
+    )
+    st.caption("Plan: " + " · ".join(f"{t} ({c}p)" for t, c in topic_plan))
 
     visual_source = st.radio(
         "Visual Source (Counting / Compare / Addition)",
@@ -1063,7 +1167,6 @@ with col_ctrl:
         st.session_state.get("custom_visual_uris", []) if visual_source == "Uploaded" else []
     )
 
-    total_pages = st.selectbox("Pages (10 to 100, step 10)", list(range(10, 101, 10)), index=1)
     font_family = st.selectbox("Live Font", FONT_OPTIONS, index=0)
     border_name = st.selectbox("Page Border", list(BORDER_STYLES.keys()), index=0)
     ink_saver_bw = st.checkbox("Ink-Saver B&W Mode (All Black & White)", value=True)
@@ -1077,7 +1180,7 @@ with col_prev:
     st.subheader("Live Preview (Page 1)")
     prev_png = _cached_preview_png(
         grade=grade,
-        topics_key=tuple(active_topics),
+        plan_key=tuple(topic_plan),
         subformats_key=tuple(selected_sfs),
         seed=int(seed),
         store_name=store_name,
@@ -1093,7 +1196,7 @@ with col_prev:
 if gen_btn:
     with st.spinner(f"Generating {total_pages} single-page sheets + In-Box Answer Key..."):
         pages_data = _attach_periods_and_answers(
-            generate_pages_v6(grade, active_topics, selected_sfs, int(total_pages), int(seed)),
+            _generate_planned_pages(grade, topic_plan, selected_sfs, int(seed)),
             grade,
             int(seed),
         )
@@ -1123,7 +1226,8 @@ if gen_btn:
             base_url=".",
         ).write_pdf()
         tpt_pack_pdf = _merge_pdfs([ws_pdf, key_pdf])
-        cover_png = _build_tpt_cover_png(grade, active_topics[0], int(total_pages), store_name=store_name)
+        cover_topic = topic_plan[0][0] if topic_plan else ordered_topics[0]
+        cover_png = _build_tpt_cover_png(grade, cover_topic, int(total_pages), store_name=store_name)
         zip_pack = _build_zip_from_pages(
             pages_data=pages_data,
             ws_pdf=ws_pdf,
@@ -1131,14 +1235,14 @@ if gen_btn:
             cover_png=cover_png,
             store_name=store_name,
             grade=grade,
-            active_topics=active_topics,
+            active_topics=[t for t, _ in topic_plan],
             probs_per_page=probs_per_page,
             ink_saver_bw=ink_saver_bw,
             font_family=font_family,
         )
         st.session_state["last_pack"] = {
             "grade": grade,
-            "total_pages": int(total_pages),
+            "total_pages": len(pages_data),
             "seed": int(seed),
             "qa": qa_v6,
             "tpt_pack_pdf": tpt_pack_pdf,
