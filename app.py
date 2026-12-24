@@ -1,7 +1,7 @@
 """
 app.py
 Happy Paws Learning — Worksheet Factory (Complete)
-(Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP + Topic-Scoped Custom Visuals)
+(Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP + Topic-Scoped Kid-Sized Same-Group Custom Visuals)
 """
 import base64
 from functools import lru_cache
@@ -82,30 +82,32 @@ def _custom_picture_group_html(
     uris: List[str],
     count: int,
     cols: int = 5,
-    size: int = 28,
+    size: int = 44,
     ink_saver_bw: bool = False,
     seed_offset: int = 0,
 ) -> str:
     n = max(0, min(int(count), 12))
     if not uris or n == 0:
         return ""
+
+    # 1 กลุ่ม = สัตว์/ภาพชนิดเดียวกันเสมอ ไม่ปนหลายชนิดในกลุ่มเดียว
+    uri = uris[seed_offset % len(uris)]
+
     if n >= 10:
-        eff_cols, eff_size = max(cols, 5), min(size, 22)
+        eff_cols, eff_size = max(cols, 5), min(size, 34)
     elif n >= 7:
-        eff_cols, eff_size = max(cols, 4), min(size, 25)
+        eff_cols, eff_size = max(cols, 4), min(size, 38)
     else:
         eff_cols, eff_size = min(cols, max(1, n)), size
 
     bw_filter = "filter:grayscale(100%) contrast(135%);" if ink_saver_bw else ""
-    cells: List[str] = []
-    for idx in range(n):
-        uri = uris[(idx + seed_offset) % len(uris)]
-        cells.append(
-            f"<td style='padding:1px 2px;text-align:center;'>"
-            f"<img src='{uri}' width='{eff_size}' height='{eff_size}' "
-            f"style='display:block;margin:0 auto;width:{eff_size}px;height:{eff_size}px;object-fit:contain;{bw_filter}' alt='custom'/>"
-            f"</td>"
-        )
+    cells: List[str] = [
+        f"<td style='padding:2px 3px;text-align:center;'>"
+        f"<img src='{uri}' width='{eff_size}' height='{eff_size}' "
+        f"style='display:block;margin:0 auto;width:{eff_size}px;height:{eff_size}px;object-fit:contain;{bw_filter}' alt='custom'/>"
+        f"</td>"
+        for _ in range(n)
+    ]
     rows = ["<tr>" + "".join(cells[i : i + eff_cols]) + "</tr>" for i in range(0, len(cells), eff_cols)]
     return f"<table style='margin:0 auto;border-collapse:collapse;'>{''.join(rows)}</table>"
 
@@ -278,7 +280,7 @@ def _clock_img_html(hour: int, minute: int, color: str = "#000000", size: int = 
     )
 
 
-def _single_icon_svg(icon: str, color: str, size: int = 30) -> str:
+def _single_icon_svg(icon: str, color: str, size: int = 36) -> str:
     k = (icon or "apple").lower()
     if k == "circle":
         return f"<svg width='{size}' height='{size}' viewBox='0 0 40 40'><circle cx='20' cy='20' r='14' fill='#ffffff' stroke='{color}' stroke-width='2.4'/></svg>"
@@ -312,16 +314,16 @@ def _single_icon_svg(icon: str, color: str, size: int = 30) -> str:
     )
 
 
-def _picture_group_html(icon: str, count: int, color: str, cols: int = 5, size: int = 28) -> str:
+def _picture_group_html(icon: str, count: int, color: str, cols: int = 5, size: int = 42) -> str:
     n = max(0, min(int(count), 12))
     if n >= 10:
-        eff_cols, eff_size = max(cols, 5), min(size, 22)
+        eff_cols, eff_size = max(cols, 5), min(size, 32)
     elif n >= 7:
-        eff_cols, eff_size = max(cols, 4), min(size, 25)
+        eff_cols, eff_size = max(cols, 4), min(size, 36)
     else:
         eff_cols, eff_size = min(cols, max(1, n)), size
 
-    cells = [f"<td style='padding:1px 2px;text-align:center;'>{_single_icon_svg(icon, color, eff_size)}</td>" for _ in range(n)]
+    cells = [f"<td style='padding:2px 3px;text-align:center;'>{_single_icon_svg(icon, color, eff_size)}</td>" for _ in range(n)]
     rows = ["<tr>" + "".join(cells[i : i + eff_cols]) + "</tr>" for i in range(0, len(cells), eff_cols)]
     return f"<table style='margin:0 auto;border-collapse:collapse;'>{''.join(rows)}</table>"
 
@@ -618,37 +620,38 @@ def _build_worksheet_html(
                 elif kind == "picture_count":
                     cnt = int(item.get("count", 0))
                     grp = (
-                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=28, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=44, ink_saver_bw=ink_saver_bw, seed_offset=i)
                         if use_custom_visuals
-                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=28)
+                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=42)
                     )
                     body = f"{grp}<div class='bottom-row'>Count: {_box_html(primary, '60px', '28px', ans, ans_color)}</div>"
                 elif kind == "picture_count_mcq":
                     cnt = int(item.get("count", 0))
                     grp = (
-                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=26, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=38, ink_saver_bw=ink_saver_bw, seed_offset=i)
                         if use_custom_visuals
-                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=26)
+                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=36)
                     )
                     body = f"{grp}{_opts_html(item.get('options', []), ans, ans_color)}"
                 elif kind == "picture_count_tf":
                     cnt = int(item.get("count", 0))
                     grp = (
-                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=26, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=38, ink_saver_bw=ink_saver_bw, seed_offset=i)
                         if use_custom_visuals
-                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=26)
+                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=36)
                     )
                     body = f"{grp}<div class='q-sub'>Shown: {item.get('shown', 0)}</div>{_tf_html(ans, ans_color)}"
                 elif kind == "picture_compare":
                     lc = int(item.get("left_count", 0))
                     rc = int(item.get("right_count", 0))
                     if use_custom_visuals:
-                        l_grp = _custom_picture_group_html(custom_uris, lc, cols=3, size=22, ink_saver_bw=ink_saver_bw, seed_offset=i)
-                        r_grp = _custom_picture_group_html(custom_uris, rc, cols=3, size=22, ink_saver_bw=ink_saver_bw, seed_offset=i + 1)
+                        grp_idx = i * 2
+                        l_grp = _custom_picture_group_html(custom_uris, lc, cols=3, size=34, ink_saver_bw=ink_saver_bw, seed_offset=grp_idx)
+                        r_grp = _custom_picture_group_html(custom_uris, rc, cols=3, size=34, ink_saver_bw=ink_saver_bw, seed_offset=grp_idx)
                     else:
                         icon = item.get("icon", "star")
-                        l_grp = _picture_group_html(icon, lc, primary, cols=3, size=22)
-                        r_grp = _picture_group_html(icon, rc, primary, cols=3, size=22)
+                        l_grp = _picture_group_html(icon, lc, primary, cols=3, size=32)
+                        r_grp = _picture_group_html(icon, rc, primary, cols=3, size=32)
                     body = (
                         f"<table class='inner'><tr>"
                         f"<td style='width:41%;vertical-align:middle;'>{l_grp}</td>"
@@ -662,12 +665,13 @@ def _build_worksheet_html(
                     op = item.get("op", "+")
                     use_custom_math = use_custom_visuals and op == "+"
                     if use_custom_math:
-                        l_grp = _custom_picture_group_html(custom_uris, lc, cols=3, size=20, ink_saver_bw=ink_saver_bw, seed_offset=i)
-                        r_grp = _custom_picture_group_html(custom_uris, rc, cols=3, size=20, ink_saver_bw=ink_saver_bw, seed_offset=i + 1)
+                        grp_idx = i * 2
+                        l_grp = _custom_picture_group_html(custom_uris, lc, cols=3, size=30, ink_saver_bw=ink_saver_bw, seed_offset=grp_idx)
+                        r_grp = _custom_picture_group_html(custom_uris, rc, cols=3, size=30, ink_saver_bw=ink_saver_bw, seed_offset=grp_idx + 1)
                     else:
                         icon = item.get("icon", "apple")
-                        l_grp = _picture_group_html(icon, lc, primary, cols=3, size=20)
-                        r_grp = _picture_group_html(icon, rc, primary, cols=3, size=20)
+                        l_grp = _picture_group_html(icon, lc, primary, cols=3, size=28)
+                        r_grp = _picture_group_html(icon, rc, primary, cols=3, size=28)
                     body = (
                         f"<table class='inner'><tr>"
                         f"<td style='width:34%;vertical-align:middle;'>{l_grp}</td>"
@@ -690,15 +694,15 @@ def _build_worksheet_html(
                         f"{_tf_html(ans, ans_color)}"
                     )
                 elif kind == "pattern_mcq":
-                    seq_html = "".join(_single_icon_svg(ic, primary, 26) for ic in item.get("seq", []))
+                    seq_html = "".join(_single_icon_svg(ic, primary, 28) for ic in item.get("seq", []))
                     ans_ic = str(item.get("answer_icon", ans)) if answer_mode else ""
                     body = (
                         f"<div class='cmp-row'>{seq_html} {_box_html(primary, '38px', '30px', '', ans_color)}</div>"
                         f"{_icon_opts_html(item.get('options', []), ans_ic, primary, ans_color)}"
                     )
                 elif kind == "pattern_tf":
-                    seq_html = "".join(_single_icon_svg(ic, primary, 26) for ic in item.get("seq", []))
-                    shown_svg = _single_icon_svg(str(item.get("shown_icon", "circle")), primary, 26)
+                    seq_html = "".join(_single_icon_svg(ic, primary, 28) for ic in item.get("seq", []))
+                    shown_svg = _single_icon_svg(str(item.get("shown_icon", "circle")), primary, 28)
                     body = (
                         f"<div class='cmp-row'>{seq_html}</div>"
                         f"<div class='q-sub' style='display:flex;align-items:center;justify-content:center;gap:6px;'>"
