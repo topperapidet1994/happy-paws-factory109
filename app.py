@@ -1,7 +1,7 @@
 """
 app.py
 Happy Paws Learning — Worksheet Factory (Complete)
-(Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP)
+(Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP + Topic-Scoped Custom Visuals)
 """
 import base64
 from functools import lru_cache
@@ -33,6 +33,81 @@ try:
     import pymupdf as _pdfmod
 except ImportError:
     import fitz as _pdfmod
+
+
+VISUAL_TOPIC_KEYWORDS = (
+    "count",
+    "ten frame",
+    "compare",
+    "greater",
+    "less",
+    "add",
+    "addition",
+    "picture",
+)
+
+
+def _topic_uses_visuals(topic: str) -> bool:
+    t = (topic or "").strip().lower()
+    return any(k in t for k in VISUAL_TOPIC_KEYWORDS)
+
+
+def _uploaded_images_to_uris(uploaded_files: Any, max_side: int = 512) -> List[str]:
+    if not uploaded_files:
+        return []
+    uris: List[str] = []
+    for f in uploaded_files:
+        raw = f.getvalue()
+        if not raw:
+            continue
+        try:
+            img = Image.open(io.BytesIO(raw)).convert("RGBA")
+            w, h = img.size
+            if max(w, h) > max_side:
+                scale = max_side / float(max(w, h))
+                img = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG", optimize=True)
+            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            uris.append(f"data:image/png;base64,{b64}")
+        except Exception:
+            ext = (f.name.rsplit(".", 1)[-1] if "." in f.name else "png").lower()
+            mime = "image/jpeg" if ext in ("jpg", "jpeg") else ("image/webp" if ext == "webp" else "image/png")
+            b64 = base64.b64encode(raw).decode("ascii")
+            uris.append(f"data:{mime};base64,{b64}")
+    return uris
+
+
+def _custom_picture_group_html(
+    uris: List[str],
+    count: int,
+    cols: int = 5,
+    size: int = 28,
+    ink_saver_bw: bool = False,
+    seed_offset: int = 0,
+) -> str:
+    n = max(0, min(int(count), 12))
+    if not uris or n == 0:
+        return ""
+    if n >= 10:
+        eff_cols, eff_size = max(cols, 5), min(size, 22)
+    elif n >= 7:
+        eff_cols, eff_size = max(cols, 4), min(size, 25)
+    else:
+        eff_cols, eff_size = min(cols, max(1, n)), size
+
+    bw_filter = "filter:grayscale(100%) contrast(135%);" if ink_saver_bw else ""
+    cells: List[str] = []
+    for idx in range(n):
+        uri = uris[(idx + seed_offset) % len(uris)]
+        cells.append(
+            f"<td style='padding:1px 2px;text-align:center;'>"
+            f"<img src='{uri}' width='{eff_size}' height='{eff_size}' "
+            f"style='display:block;margin:0 auto;width:{eff_size}px;height:{eff_size}px;object-fit:contain;{bw_filter}' alt='custom'/>"
+            f"</td>"
+        )
+    rows = ["<tr>" + "".join(cells[i : i + eff_cols]) + "</tr>" for i in range(0, len(cells), eff_cols)]
+    return f"<table style='margin:0 auto;border-collapse:collapse;'>{''.join(rows)}</table>"
 
 
 def _spec_value(spec: Any, key: str, default: Any) -> Any:
@@ -489,12 +564,14 @@ def _build_worksheet_html(
     border_name: str,
     ink_saver_bw: bool,
     answer_mode: bool = False,
+    custom_visual_uris: Optional[List[str]] = None,
 ) -> str:
     bcfg = BORDER_STYLES.get(border_name, BORDER_STYLES["Classic Double"])
     primary = "#000000" if ink_saver_bw else "#1e3a8a"
     muted = "#000000" if ink_saver_bw else "#475569"
     ans_color = "#b91c1c"
     font_css = build_font_face_css(fonts_dir="assets/fonts", include_google_fallback=not ink_saver_bw)
+    custom_uris = custom_visual_uris or []
 
     sheets: List[str] = []
     for p in pages:
@@ -503,6 +580,7 @@ def _build_worksheet_html(
         grid_h = 775
         row_h = int((grid_h - (rows - 1) * 7) / rows)
         dir_text = _short_directions(p["topic"], [str(x.get("kind", "")) for x in probs])
+        use_custom_visuals = bool(custom_uris) and _topic_uses_visuals(str(p.get("topic", "")))
 
         tr_rows: List[str] = []
         for i in range(0, len(probs), 2):
@@ -538,18 +616,39 @@ def _build_worksheet_html(
                         f"</tr></table>"
                     )
                 elif kind == "picture_count":
-                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=28)
+                    cnt = int(item.get("count", 0))
+                    grp = (
+                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=28, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        if use_custom_visuals
+                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=28)
+                    )
                     body = f"{grp}<div class='bottom-row'>Count: {_box_html(primary, '60px', '28px', ans, ans_color)}</div>"
                 elif kind == "picture_count_mcq":
-                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=26)
+                    cnt = int(item.get("count", 0))
+                    grp = (
+                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=26, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        if use_custom_visuals
+                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=26)
+                    )
                     body = f"{grp}{_opts_html(item.get('options', []), ans, ans_color)}"
                 elif kind == "picture_count_tf":
-                    grp = _picture_group_html(item.get("icon", "apple"), int(item.get("count", 0)), primary, cols=5, size=26)
+                    cnt = int(item.get("count", 0))
+                    grp = (
+                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=26, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        if use_custom_visuals
+                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=26)
+                    )
                     body = f"{grp}<div class='q-sub'>Shown: {item.get('shown', 0)}</div>{_tf_html(ans, ans_color)}"
                 elif kind == "picture_compare":
-                    icon = item.get("icon", "star")
-                    l_grp = _picture_group_html(icon, int(item.get("left_count", 0)), primary, cols=3, size=22)
-                    r_grp = _picture_group_html(icon, int(item.get("right_count", 0)), primary, cols=3, size=22)
+                    lc = int(item.get("left_count", 0))
+                    rc = int(item.get("right_count", 0))
+                    if use_custom_visuals:
+                        l_grp = _custom_picture_group_html(custom_uris, lc, cols=3, size=22, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        r_grp = _custom_picture_group_html(custom_uris, rc, cols=3, size=22, ink_saver_bw=ink_saver_bw, seed_offset=i + 1)
+                    else:
+                        icon = item.get("icon", "star")
+                        l_grp = _picture_group_html(icon, lc, primary, cols=3, size=22)
+                        r_grp = _picture_group_html(icon, rc, primary, cols=3, size=22)
                     body = (
                         f"<table class='inner'><tr>"
                         f"<td style='width:41%;vertical-align:middle;'>{l_grp}</td>"
@@ -558,10 +657,17 @@ def _build_worksheet_html(
                         f"</tr></table>"
                     )
                 elif kind == "picture_math":
-                    icon = item.get("icon", "apple")
+                    lc = int(item.get("left_count", 0))
+                    rc = int(item.get("right_count", 0))
                     op = item.get("op", "+")
-                    l_grp = _picture_group_html(icon, int(item.get("left_count", 0)), primary, cols=3, size=20)
-                    r_grp = _picture_group_html(icon, int(item.get("right_count", 0)), primary, cols=3, size=20)
+                    use_custom_math = use_custom_visuals and op == "+"
+                    if use_custom_math:
+                        l_grp = _custom_picture_group_html(custom_uris, lc, cols=3, size=20, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        r_grp = _custom_picture_group_html(custom_uris, rc, cols=3, size=20, ink_saver_bw=ink_saver_bw, seed_offset=i + 1)
+                    else:
+                        icon = item.get("icon", "apple")
+                        l_grp = _picture_group_html(icon, lc, primary, cols=3, size=20)
+                        r_grp = _picture_group_html(icon, rc, primary, cols=3, size=20)
                     body = (
                         f"<table class='inner'><tr>"
                         f"<td style='width:34%;vertical-align:middle;'>{l_grp}</td>"
@@ -801,13 +907,22 @@ def _cached_preview_png(
     border_name: str,
     ink_saver_bw: bool,
     answer_mode: bool,
+    custom_uris_key: Tuple[str, ...],
 ) -> bytes:
     pages = _attach_periods_and_answers(
         generate_pages_v6(grade, list(topics_key), list(subformats_key), 1, seed),
         grade,
         seed,
     )
-    html = _build_worksheet_html(pages, store_name, font_family, border_name, ink_saver_bw, answer_mode=answer_mode)
+    html = _build_worksheet_html(
+        pages,
+        store_name,
+        font_family,
+        border_name,
+        ink_saver_bw,
+        answer_mode=answer_mode,
+        custom_visual_uris=list(custom_uris_key),
+    )
     pdf_bytes = HTML(string=html, base_url=".").write_pdf()
     imgs = _pdf_pages_png(pdf_bytes, dpi=125)
     return imgs[0] if imgs else b""
@@ -926,6 +1041,24 @@ with col_ctrl:
         default=valid_sfs,
     )
 
+    visual_source = st.radio(
+        "Visual Source (Counting / Compare / Addition)",
+        ["System", "Uploaded"],
+        horizontal=True,
+        index=0,
+    )
+    uploaded_visual_files = st.file_uploader(
+        "Upload Custom Images (PNG / JPG / WEBP)",
+        type=["png", "jpg", "jpeg", "webp"],
+        accept_multiple_files=True,
+        disabled=(visual_source != "Uploaded"),
+    )
+    if visual_source == "Uploaded" and uploaded_visual_files:
+        st.session_state["custom_visual_uris"] = _uploaded_images_to_uris(uploaded_visual_files)
+    custom_uris: List[str] = (
+        st.session_state.get("custom_visual_uris", []) if visual_source == "Uploaded" else []
+    )
+
     total_pages = st.selectbox("Pages (10 to 100, step 10)", list(range(10, 101, 10)), index=1)
     font_family = st.selectbox("Live Font", FONT_OPTIONS, index=0)
     border_name = st.selectbox("Page Border", list(BORDER_STYLES.keys()), index=0)
@@ -948,6 +1081,7 @@ with col_prev:
         border_name=border_name,
         ink_saver_bw=ink_saver_bw,
         answer_mode=show_key_preview,
+        custom_uris_key=tuple(custom_uris),
     )
     if prev_png:
         st.image(prev_png, use_container_width=True)
@@ -961,11 +1095,27 @@ if gen_btn:
         )
         qa_v6 = verify_v6_pages(pages_data, expected_per_page=probs_per_page)
         ws_pdf = HTML(
-            string=_build_worksheet_html(pages_data, store_name, font_family, border_name, ink_saver_bw, answer_mode=False),
+            string=_build_worksheet_html(
+                pages_data,
+                store_name,
+                font_family,
+                border_name,
+                ink_saver_bw,
+                answer_mode=False,
+                custom_visual_uris=custom_uris,
+            ),
             base_url=".",
         ).write_pdf()
         key_pdf = HTML(
-            string=_build_worksheet_html(pages_data, store_name, font_family, border_name, ink_saver_bw, answer_mode=True),
+            string=_build_worksheet_html(
+                pages_data,
+                store_name,
+                font_family,
+                border_name,
+                ink_saver_bw,
+                answer_mode=True,
+                custom_visual_uris=custom_uris,
+            ),
             base_url=".",
         ).write_pdf()
         tpt_pack_pdf = _merge_pdfs([ws_pdf, key_pdf])
