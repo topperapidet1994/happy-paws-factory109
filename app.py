@@ -1,9 +1,9 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory (Complete)
+Happy Paws Learning — Worksheet Factory (Complete & Compact)
 (Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP
  + Topic-Scoped Kid-Sized Same-Group Custom Visuals + Topic Pacing & Sub-format Planner
- + Clock Draw Hands Mode & 5-Minute Intervals)
+ + Clock Draw Hands Mode & 5-Minute Intervals + Compact 1-Screen Control Panel)
 """
 import base64
 from functools import lru_cache
@@ -131,7 +131,11 @@ def _allocate_topic_pages(
         if sum_raw > 0:
             scaled = [int(math.floor(c * total / sum_raw)) for _, c in raw]
             rem = total - sum(scaled)
-            order_idx = sorted(range(len(raw)), key=lambda i: (raw[i][1] * total / sum_raw) - scaled[i], reverse=True)
+            order_idx = sorted(
+                range(len(raw)),
+                key=lambda i: (raw[i][1] * total / sum_raw) - scaled[i],
+                reverse=True,
+            )
             for i in range(rem):
                 scaled[order_idx[i % len(scaled)]] += 1
             return [(ordered_topics[i], scaled[i]) for i in range(len(ordered_topics)) if scaled[i] > 0]
@@ -599,7 +603,6 @@ def _attach_periods_and_answers(
                 clean_time = f"{h_disp}:{m_val:02d}"
 
                 if kind == "clock_mcq":
-                    # กรองตัวลวงให้ตรงกับช่วง stage (Hour -> :00, Half -> :30, Five -> ทีละ 5 นาที)
                     correct = clean_time
                     pool: List[str] = []
                     if stage == "hour":
@@ -1146,110 +1149,176 @@ def _build_zip_from_pages(
 
 
 st.set_page_config(page_title="Happy Paws Learning — Worksheet Factory", layout="wide")
-st.title("Happy Paws Learning — Worksheet Factory")
+st.markdown(
+    """
+    <style>
+      .block-container { padding-top: 0.75rem; padding-bottom: 0.65rem; max-width: 1440px; }
+      div[data-testid="stVerticalBlock"] > div { gap: 0.36rem; }
+      .stButton > button { padding-top: 0.38rem; padding-bottom: 0.38rem; font-weight: 700; border-radius: 8px; }
+      .hp-head {
+        display: flex; align-items: baseline; justify-content: space-between;
+        border-bottom: 2px solid #0f172a; padding-bottom: 0.3rem; margin-bottom: 0.45rem;
+      }
+      .hp-title { font-size: 1.28rem; font-weight: 800; color: #0f172a; margin: 0; }
+      .hp-sub { font-size: 0.82rem; color: #475569; }
+      .plan-pill {
+        background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 7px;
+        padding: 0.34rem 0.55rem; font-size: 0.76rem; color: #1e293b;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .preview-frame {
+        border: 1px solid #cbd5e1; border-radius: 10px; padding: 0.4rem; background: #ffffff;
+      }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+st.markdown(
+    "<div class='hp-head'>"
+    "<h1 class='hp-title'>Happy Paws Learning — Worksheet Factory</h1>"
+    "<span class='hp-sub'>Single-Page Lock · In-Box Answer Key · TPT Ready</span>"
+    "</div>",
+    unsafe_allow_html=True,
+)
 
-col_ctrl, col_prev = st.columns([1.0, 1.35], gap="large")
+col_ctrl, col_prev = st.columns([0.96, 1.44], gap="medium")
 
 with col_ctrl:
-    grade = st.selectbox("Grade Level", ["Pre-K", "K", "1", "2", "3", "4", "5"], index=2)
+    r1, r2, r3 = st.columns([0.85, 1.0, 1.15], gap="small")
+    with r1:
+        grade = st.selectbox("Grade", ["Pre-K", "K", "1", "2", "3", "4", "5"], index=2, label_visibility="collapsed")
+    with r2:
+        total_pages = st.selectbox("Pages", list(range(10, 101, 10)), index=2, format_func=lambda x: f"{x} Pages", label_visibility="collapsed")
+    with r3:
+        topic_mode = st.radio("Topics", ["All 10", "Pick"], horizontal=True, label_visibility="collapsed")
+
     spec = get_grade_spec(grade)
     probs_per_page = int(_spec_value(spec, "problems_per_page", 10))
     topics_all = get_grade_topics(grade)
 
-    topic_mode = st.radio("Topics", ["All 10 Topics", "Pick Specific"], horizontal=True)
-    raw_selected_topics = (
-        topics_all
-        if topic_mode == "All 10 Topics"
-        else st.multiselect("Select Topics", topics_all, default=topics_all[-1:])
-    )
-    base_topics = raw_selected_topics or topics_all
+    order_key = f"hp_order_{grade}"
+    if order_key not in st.session_state:
+        st.session_state[order_key] = list(topics_all)
 
-    ordered_topics = st.multiselect(
-        "Topic Order (First = Starts First)",
-        options=base_topics,
-        default=base_topics,
-    ) or base_topics
+    if topic_mode == "All 10":
+        base_topics = topics_all
+    else:
+        base_topics = st.multiselect("Select Topics", topics_all, default=topics_all[:3], label_visibility="collapsed") or topics_all
 
-    valid_sfs = allowed_subformats(ordered_topics[0])
-    max_sf_count = st.slider(
-        "Max Sub-formats per Topic",
-        min_value=1,
-        max_value=max(1, len(valid_sfs)),
-        value=len(valid_sfs),
-    )
-    picked_sfs = st.multiselect(
-        f"Sub-formats for '{ordered_topics[0]}'",
-        options=valid_sfs,
-        default=valid_sfs[:max_sf_count],
-    )
-    selected_sfs = (picked_sfs or valid_sfs)[:max_sf_count]
+    ordered_topics = [t for t in st.session_state[order_key] if t in base_topics] + [
+        t for t in base_topics if t not in st.session_state[order_key]
+    ]
+    st.session_state[order_key] = ordered_topics
 
-    clock_mode = st.selectbox(
-        "Clock Minute Mode",
-        ["Auto by Topic / Stage", "Hour (:00)", "Half Hour (:30)", "5-Minute Intervals"],
-        index=0,
-    )
-    clock_draw_hands = st.checkbox("Blank Clock — Students Draw Hands (No Hands)", value=False)
+    has_clock_topic = any(("time" in t.lower() or "clock" in t.lower()) for t in ordered_topics)
 
-    total_pages = st.selectbox("Pages (10 to 100, step 10)", list(range(10, 101, 10)), index=2)
+    tab_plan, tab_media, tab_style = st.tabs(["1. Pacing", "2. Clock & Pics", "3. Style"])
 
-    pacing_mode = st.radio(
-        "Page Allocation Mode",
-        ["Auto Split (Equal)", "Custom Pages per Topic"],
-        horizontal=True,
-    )
-    custom_counts: Dict[str, int] = {}
-    if pacing_mode == "Custom Pages per Topic":
-        default_eq = max(1, int(total_pages) // max(1, len(ordered_topics)))
-        df_plan = pd.DataFrame([{"Topic": t, "Pages": default_eq} for t in ordered_topics])
-        edited_plan = st.data_editor(
-            df_plan,
-            hide_index=True,
-            use_container_width=True,
-            column_config={
-                "Topic": st.column_config.TextColumn(disabled=True),
-                "Pages": st.column_config.NumberColumn(min_value=0, max_value=100, step=1),
-            },
+    with tab_plan:
+        valid_sfs = allowed_subformats(ordered_topics[0])
+        p1, p2 = st.columns([0.9, 1.5], gap="small")
+        with p1:
+            max_sf_count = st.slider("Max Sub", 1, max(1, len(valid_sfs)), len(valid_sfs))
+        with p2:
+            picked_sfs = st.multiselect("Sub-formats", valid_sfs, default=valid_sfs[:max_sf_count])
+        selected_sfs = (picked_sfs or valid_sfs)[:max_sf_count]
+
+        o_col, u_col, d_col = st.columns([2.2, 0.4, 0.4], gap="small")
+        with o_col:
+            focus_topic = st.selectbox("Order Focus", ordered_topics, label_visibility="collapsed")
+        with u_col:
+            if st.button("↑", use_container_width=True, help="Move topic up"):
+                idx = ordered_topics.index(focus_topic)
+                if idx > 0:
+                    ordered_topics[idx - 1], ordered_topics[idx] = ordered_topics[idx], ordered_topics[idx - 1]
+                    st.session_state[order_key] = ordered_topics
+                    st.rerun()
+        with d_col:
+            if st.button("↓", use_container_width=True, help="Move topic down"):
+                idx = ordered_topics.index(focus_topic)
+                if idx < len(ordered_topics) - 1:
+                    ordered_topics[idx + 1], ordered_topics[idx] = ordered_topics[idx], ordered_topics[idx + 1]
+                    st.session_state[order_key] = ordered_topics
+                    st.rerun()
+
+        pacing_mode = st.radio("Split", ["Auto Split", "Custom Pages"], horizontal=True, label_visibility="collapsed")
+        custom_counts: Dict[str, int] = {}
+        if pacing_mode == "Custom Pages":
+            default_eq = max(1, int(total_pages) // max(1, len(ordered_topics)))
+            df_plan = pd.DataFrame([{"Topic": t, "Pages": default_eq} for t in ordered_topics])
+            edited_plan = st.data_editor(
+                df_plan,
+                hide_index=True,
+                use_container_width=True,
+                height=145,
+                column_config={
+                    "Topic": st.column_config.TextColumn(disabled=True),
+                    "Pages": st.column_config.NumberColumn(min_value=0, max_value=100, step=1),
+                },
+            )
+            custom_counts = {str(r["Topic"]): int(r["Pages"]) for _, r in edited_plan.iterrows()}
+
+        topic_plan = _allocate_topic_pages(
+            ordered_topics=ordered_topics,
+            total_pages=int(total_pages),
+            custom_counts=custom_counts if pacing_mode == "Custom Pages" else None,
+            pacing_mode="Custom Pages per Topic" if pacing_mode == "Custom Pages" else "Auto Split (Equal)",
         )
-        custom_counts = {str(r["Topic"]): int(r["Pages"]) for _, r in edited_plan.iterrows()}
+        plan_text = " · ".join(f"{t} ({c}p)" for t, c in topic_plan)
+        st.markdown(f"<div class='plan-pill' title='{plan_text}'>Plan: {plan_text}</div>", unsafe_allow_html=True)
 
-    topic_plan = _allocate_topic_pages(
-        ordered_topics=ordered_topics,
-        total_pages=int(total_pages),
-        custom_counts=custom_counts if pacing_mode == "Custom Pages per Topic" else None,
-        pacing_mode=pacing_mode,
-    )
-    st.caption("Plan: " + " · ".join(f"{t} ({c}p)" for t, c in topic_plan))
+    with tab_media:
+        if has_clock_topic:
+            c_m1, c_m2 = st.columns([1.45, 0.95], gap="small")
+            with c_m1:
+                clock_mode = st.selectbox(
+                    "Clock Mode",
+                    ["Auto by Topic / Stage", "Hour (:00)", "Half Hour (:30)", "5-Minute Intervals"],
+                    index=0,
+                    label_visibility="collapsed",
+                )
+            with c_m2:
+                clock_draw_hands = st.checkbox("Blank Draw", value=False)
+        else:
+            clock_mode = "Auto by Topic / Stage"
+            clock_draw_hands = False
 
-    visual_source = st.radio(
-        "Visual Source (Counting / Compare / Addition)",
-        ["System", "Uploaded"],
-        horizontal=True,
-        index=0,
-    )
-    uploaded_visual_files = st.file_uploader(
-        "Upload Custom Images (PNG / JPG / WEBP)",
-        type=["png", "jpg", "jpeg", "webp"],
-        accept_multiple_files=True,
-        disabled=(visual_source != "Uploaded"),
-    )
-    if visual_source == "Uploaded" and uploaded_visual_files:
-        st.session_state["custom_visual_uris"] = _uploaded_images_to_uris(uploaded_visual_files)
-    custom_uris: List[str] = (
-        st.session_state.get("custom_visual_uris", []) if visual_source == "Uploaded" else []
-    )
+        visual_source = st.radio("Visuals", ["System", "Uploaded"], horizontal=True, label_visibility="collapsed")
+        uploaded_visual_files = st.file_uploader(
+            "Custom Images",
+            type=["png", "jpg", "jpeg", "webp"],
+            accept_multiple_files=True,
+            disabled=(visual_source != "Uploaded"),
+            label_visibility="collapsed",
+        )
+        if visual_source == "Uploaded" and uploaded_visual_files:
+            st.session_state["custom_visual_uris"] = _uploaded_images_to_uris(uploaded_visual_files)
+        custom_uris: List[str] = (
+            st.session_state.get("custom_visual_uris", []) if visual_source == "Uploaded" else []
+        )
 
-    font_family = st.selectbox("Live Font", FONT_OPTIONS, index=0)
-    border_name = st.selectbox("Page Border", list(BORDER_STYLES.keys()), index=0)
-    ink_saver_bw = st.checkbox("Ink-Saver B&W Mode (All Black & White)", value=True)
-    store_name = st.text_input("Store Name", value="Happy Paws Learning")
-    seed = st.number_input("Seed", min_value=1, value=20261221, step=1)
-    show_key_preview = st.checkbox("Preview Answer Key (In-Box)", value=False)
+    with tab_style:
+        s1, s2 = st.columns([1, 1], gap="small")
+        with s1:
+            font_family = st.selectbox("Font", FONT_OPTIONS, index=0, label_visibility="collapsed")
+        with s2:
+            border_name = st.selectbox("Border", list(BORDER_STYLES.keys()), index=0, label_visibility="collapsed")
 
-    gen_btn = st.button(f"Generate {total_pages} Pages + Answer Key", type="primary", use_container_width=True)
+        s3, s4 = st.columns([1.25, 0.95], gap="small")
+        with s3:
+            store_name = st.text_input("Store", value="Happy Paws Learning", label_visibility="collapsed")
+        with s4:
+            seed = st.number_input("Seed", min_value=1, value=20261221, step=1, label_visibility="collapsed")
+
+        s5, s6 = st.columns([1, 1], gap="small")
+        with s5:
+            ink_saver_bw = st.checkbox("Ink-Saver B&W", value=True)
+        with s6:
+            show_key_preview = st.checkbox("Preview Key", value=False)
+
+    gen_btn = st.button(f"Generate {total_pages} Pages + Key", type="primary", use_container_width=True)
 
 with col_prev:
-    st.subheader("Live Preview (Page 1)")
     prev_png = _cached_preview_png(
         grade=grade,
         plan_key=tuple(topic_plan),
@@ -1265,7 +1334,9 @@ with col_prev:
         clock_draw_hands=clock_draw_hands,
     )
     if prev_png:
+        st.markdown("<div class='preview-frame'>", unsafe_allow_html=True)
         st.image(prev_png, use_container_width=True)
+        st.markdown("</div>", unsafe_allow_html=True)
 
 if gen_btn:
     with st.spinner(f"Generating {total_pages} single-page sheets + In-Box Answer Key..."):
@@ -1383,5 +1454,3 @@ if pack:
             mime="image/png",
             use_container_width=True,
         )
-
-
