@@ -1,7 +1,9 @@
 """
 app.py
 Happy Paws Learning — Worksheet Factory (Complete)
-(Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP + Topic-Scoped Custom Visuals + Topic Pacing & Sub-format Planner)
+(Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP
+ + Topic-Scoped Kid-Sized Same-Group Custom Visuals + Topic Pacing & Sub-format Planner
+ + Clock Draw Hands Mode & 5-Minute Intervals)
 """
 import base64
 from functools import lru_cache
@@ -127,7 +129,6 @@ def _allocate_topic_pages(
         raw = [(t, max(0, int(custom_counts.get(t, 0)))) for t in ordered_topics]
         sum_raw = sum(c for _, c in raw)
         if sum_raw > 0:
-            # ปรับสัดส่วนให้รวมเท่ากับ total_pages พอดีโดยคงลำดับเดิม
             scaled = [int(math.floor(c * total / sum_raw)) for _, c in raw]
             rem = total - sum(scaled)
             order_idx = sorted(range(len(raw)), key=lambda i: (raw[i][1] * total / sum_raw) - scaled[i], reverse=True)
@@ -211,7 +212,7 @@ def _box_html(
             f"font-weight:800;font-size:12.5pt;line-height:1;'>{ans_text}</span>"
         )
     return (
-        f"<span style='display:inline-block;min-width:{w};height:{h};"
+        f"<span style='display:inline-block;width:{w};height:{h};"
         f"border:1.8px solid {color};border-radius:5px;vertical-align:middle;background:#ffffff;'></span>"
     )
 
@@ -272,13 +273,11 @@ def _load_clock_font(size: int) -> ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
-@lru_cache(maxsize=512)
-def _clock_png_data_uri(hour: int, minute: int, ink_hex: str) -> str:
+@lru_cache(maxsize=1024)
+def _clock_png_data_uri(hour: int, minute: int, ink_hex: str, draw_hands: bool = True) -> str:
     h_norm = int(hour) % 12
     h_disp = 12 if h_norm == 0 else h_norm
     m_norm = int(minute) % 60
-    if m_norm == 60:
-        m_norm = 0
 
     dim = 360
     cx, cy, r = dim / 2.0, dim / 2.0, 162.0
@@ -311,11 +310,12 @@ def _clock_png_data_uri(hour: int, minute: int, ink_hex: str) -> str:
         tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
         draw.text((tx - tw / 2.0, ty - th / 2.0 - 2), label, fill=stroke, font=font)
 
-    h_ang = math.radians(h_disp * 30 + m_norm * 0.5 - 90)
-    draw.line((cx, cy, cx + 62 * math.cos(h_ang), cy + 62 * math.sin(h_ang)), fill=stroke, width=13)
+    if draw_hands:
+        h_ang = math.radians(h_disp * 30 + m_norm * 0.5 - 90)
+        draw.line((cx, cy, cx + 62 * math.cos(h_ang), cy + 62 * math.sin(h_ang)), fill=stroke, width=13)
 
-    m_ang = math.radians(m_norm * 6 - 90)
-    draw.line((cx, cy, cx + 92 * math.cos(m_ang), cy + 92 * math.sin(m_ang)), fill=stroke, width=7)
+        m_ang = math.radians(m_norm * 6 - 90)
+        draw.line((cx, cy, cx + 92 * math.cos(m_ang), cy + 92 * math.sin(m_ang)), fill=stroke, width=7)
 
     draw.ellipse((cx - 12, cy - 12, cx + 12, cy + 12), fill=stroke)
 
@@ -325,11 +325,17 @@ def _clock_png_data_uri(hour: int, minute: int, ink_hex: str) -> str:
     return f"data:image/png;base64,{b64}"
 
 
-def _clock_img_html(hour: int, minute: int, color: str = "#000000", size: int = 122) -> str:
-    uri = _clock_png_data_uri(hour, minute, color if color.startswith("#") else "#000000")
+def _clock_img_html(
+    hour: int,
+    minute: int,
+    color: str = "#000000",
+    size: int = 122,
+    draw_hands: bool = True,
+) -> str:
+    uri = _clock_png_data_uri(hour, minute, color if color.startswith("#") else "#000000", draw_hands=draw_hands)
     return (
         f"<img src='{uri}' width='{size}' height='{size}' "
-        f"style='display:block;margin:0 auto;width:{size}px;height:{size}px;object-fit:contain;' alt='clock'/>"
+        f"style='display:block;margin:0 auto;width:{size}px;height:{size}px;max-width:{size}px;object-fit:contain;' alt='clock'/>"
     )
 
 
@@ -503,6 +509,8 @@ def _tf_html(ans_val: str = "", ans_color: str = "#b91c1c") -> str:
 def _short_directions(topic: str, kinds_in_page: List[str]) -> str:
     t = topic.lower()
     uniq = set(kinds_in_page)
+    if "clock_draw" in uniq:
+        return "Directions: Draw the hour and minute hands to show each time."
     if "time" in t or "clock" in t:
         if len(uniq) > 1:
             return "Directions: Read each clock and complete each problem."
@@ -533,15 +541,28 @@ def _short_directions(topic: str, kinds_in_page: List[str]) -> str:
     return "Directions: Solve each problem and write your answer."
 
 
-def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: int) -> List[Dict[str, Any]]:
+def _attach_periods_and_answers(
+    pages: List[Dict[str, Any]],
+    grade: str,
+    seed: int,
+    clock_mode: str = "Auto by Topic / Stage",
+    clock_draw_hands: bool = False,
+) -> List[Dict[str, Any]]:
     rng = random.Random(seed)
     n_pages = len(pages)
     for idx, p in enumerate(pages):
         topic = str(p.get("topic", ""))
         is_time_g1 = grade == "1" and ("time" in topic.lower() or "clock" in topic.lower())
+        is_five_min_topic = ("5" in topic.lower() or "five" in topic.lower()) or (clock_mode == "5-Minute Intervals")
 
         stage = None
-        if is_time_g1 and n_pages >= 6:
+        if clock_mode == "Hour (:00)":
+            stage = "hour"
+        elif clock_mode == "Half Hour (:30)":
+            stage = "half"
+        elif clock_mode == "5-Minute Intervals":
+            stage = "five"
+        elif is_time_g1 and n_pages >= 6:
             if idx < n_pages // 3:
                 stage = "hour"
             elif idx < (2 * n_pages) // 3:
@@ -555,6 +576,10 @@ def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: i
         for pr in p["problems"]:
             kind = str(pr.get("kind", ""))
             if "clock_hour" in pr:
+                if clock_draw_hands:
+                    pr["kind"] = "clock_draw"
+                    kind = "clock_draw"
+
                 h_val = int(pr["clock_hour"]) % 12
                 h_disp = 12 if h_val == 0 else h_val
                 m_val = int(pr.get("clock_minute", 0)) % 60
@@ -562,6 +587,8 @@ def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: i
                     m_val = 0
                 elif stage == "half":
                     m_val = 30
+                elif stage == "five" or is_five_min_topic:
+                    m_val = rng.choice(list(range(0, 60, 5)))
                 elif m_val not in (0, 30):
                     m_val = 0 if m_val < 15 or m_val >= 45 else 30
 
@@ -571,7 +598,33 @@ def _attach_periods_and_answers(pages: List[Dict[str, Any]], grade: str, seed: i
                 pr["period"] = period
                 clean_time = f"{h_disp}:{m_val:02d}"
 
-                if kind == "clock_tf":
+                if kind == "clock_mcq":
+                    # กรองตัวลวงให้ตรงกับช่วง stage (Hour -> :00, Half -> :30, Five -> ทีละ 5 นาที)
+                    correct = clean_time
+                    pool: List[str] = []
+                    if stage == "hour":
+                        for dh in (-1, 1, 2, -2):
+                            hh = ((h_disp - 1 + dh) % 12) + 1
+                            pool.append(f"{hh}:00")
+                    elif stage == "half":
+                        for dh in (-1, 1, 2, -2):
+                            hh = ((h_disp - 1 + dh) % 12) + 1
+                            pool.append(f"{hh}:30")
+                    elif stage == "five" or is_five_min_topic:
+                        for dm in (-10, -5, 5, 10, 15):
+                            mm = (m_val + dm) % 60
+                            pool.append(f"{h_disp}:{mm:02d}")
+                    else:
+                        alt_m = 30 if m_val == 0 else 0
+                        alt_h = 12 if h_disp == 1 else h_disp - 1
+                        pool = [f"{alt_h}:{m_val:02d}", f"{h_disp}:{alt_m:02d}", f"{((h_disp % 12) + 1)}:{m_val:02d}"]
+
+                    distractors = [x for x in dict.fromkeys(pool) if x != correct][:2]
+                    choices = [correct] + distractors
+                    rng.shuffle(choices)
+                    pr["options"] = [{"letter": let, "val": val} for let, val in zip(["A", "B", "C"], choices)]
+                    pr["answer"] = correct
+                elif kind == "clock_tf":
                     is_true = bool(pr.get("is_true", rng.choice([True, False])))
                     pr["is_true"] = is_true
                     if is_true:
@@ -651,8 +704,23 @@ def _build_worksheet_html(
 
                 if "clock_hour" in item:
                     per = item.get("period", "AM")
-                    img_html = _clock_img_html(int(item["clock_hour"]), int(item["clock_minute"]), primary, size=122)
-                    if kind == "clock_mcq":
+                    is_draw = (kind == "clock_draw")
+                    img_color = ans_color if (is_draw and answer_mode) else primary
+                    img_html = _clock_img_html(
+                        int(item["clock_hour"]),
+                        int(item["clock_minute"]),
+                        img_color,
+                        size=122,
+                        draw_hands=(not is_draw) or answer_mode,
+                    )
+                    if is_draw:
+                        target_t = f"{int(item['clock_hour'])}:{int(item['clock_minute']):02d}"
+                        right_html = (
+                            f"<div class='q-main'>Draw Hands</div>"
+                            f"<div class='bottom-row' style='font-size:14pt;font-weight:800;'>"
+                            f"{target_t} <span class='ampm-tag'>{per}</span></div>"
+                        )
+                    elif kind == "clock_mcq":
                         right_html = f"<div class='q-main'>Choose Time</div>{_opts_html(item.get('options', []), ans, ans_color)}"
                     elif kind == "clock_tf":
                         shown = item.get("shown_time", f"{item['clock_hour']}:{item['clock_minute']:02d}")
@@ -864,14 +932,14 @@ def _build_worksheet_html(
   .score {{ width: 28%; text-align: right; vertical-align: middle; font-weight: 700; font-size: 10.5pt; white-space: nowrap; }}
   .meta {{ width: 100%; font-size: 10pt; margin-bottom: 7px; }}
   .directions {{ font-weight: 700; border-left: 4px solid {primary}; padding: 4px 10px; margin-bottom: 9px; line-height: 1.2; background: #ffffff; }}
-  .grid {{ width: 100%; border-collapse: separate; border-spacing: 7px 7px; }}
-  .cell {{ width: 50%; vertical-align: middle; border: 1.6px solid {primary}; border-radius: 7px; padding: 6px 8px; background: #ffffff; }}
-  .card-layout {{ width: 100%; height: 100%; border-collapse: collapse; }}
-  .q-num-col {{ width: 34px; vertical-align: top; font-size: 12pt; font-weight: 800; color: {muted}; padding-top: 2px; padding-right: 4px; }}
+  .grid {{ width: 100%; border-collapse: separate; border-spacing: 7px 7px; table-layout: fixed; }}
+  .cell {{ width: 50%; vertical-align: middle; border: 1.6px solid {primary}; border-radius: 7px; padding: 6px 8px; background: #ffffff; overflow: hidden; }}
+  .card-layout {{ width: 100%; height: 100%; border-collapse: collapse; table-layout: fixed; }}
+  .q-num-col {{ width: 32px; vertical-align: top; font-size: 12pt; font-weight: 800; color: {muted}; padding-top: 2px; padding-right: 4px; }}
   .q-body-col {{ vertical-align: middle; }}
-  .inner {{ width: 100%; border-collapse: collapse; }}
-  .clock-col {{ width: 132px; vertical-align: middle; }}
-  .info-col {{ vertical-align: middle; padding-left: 8px; }}
+  .inner {{ width: 100%; border-collapse: collapse; table-layout: fixed; }}
+  .clock-col {{ width: 132px; min-width: 132px; vertical-align: middle; text-align: center; }}
+  .info-col {{ vertical-align: middle; padding-left: 8px; text-align: center; }}
   .q-main {{ font-weight: 800; line-height: 1.15; }}
   .q-sub {{ font-size: 10pt; text-align: center; font-weight: 700; }}
   .q-word {{ font-size: 11pt; font-weight: 700; line-height: 1.2; }}
@@ -902,7 +970,7 @@ def _build_tpt_cover_png(grade: str, title: str, pages_count: int, store_name: s
         draw.text((110, y_t), line, fill=(0, 0, 0), font=f_title)
         y_t += 82
 
-    clock_uri = _clock_png_data_uri(10, 30, "#000000")
+    clock_uri = _clock_png_data_uri(10, 30, "#000000", draw_hands=True)
     raw_clock = base64.b64decode(clock_uri.split(",", 1)[1])
     c_img = Image.open(io.BytesIO(raw_clock)).convert("RGB").resize((360, 360))
     img.paste(c_img, ((size - 360) // 2, 545))
@@ -965,12 +1033,16 @@ def _cached_preview_png(
     ink_saver_bw: bool,
     answer_mode: bool,
     custom_uris_key: Tuple[str, ...],
+    clock_mode: str,
+    clock_draw_hands: bool,
 ) -> bytes:
     first_plan = plan_key[:1] if plan_key else ((get_grade_topics(grade)[0], 1),)
     pages = _attach_periods_and_answers(
         _generate_planned_pages(grade, list(first_plan), list(subformats_key), seed),
         grade,
         seed,
+        clock_mode=clock_mode,
+        clock_draw_hands=clock_draw_hands,
     )
     html = _build_worksheet_html(
         pages,
@@ -1088,18 +1160,16 @@ with col_ctrl:
     raw_selected_topics = (
         topics_all
         if topic_mode == "All 10 Topics"
-        else st.multiselect("Select Topics", topics_all, default=topics_all[:3] if len(topics_all) >= 3 else topics_all)
+        else st.multiselect("Select Topics", topics_all, default=topics_all[-1:])
     )
     base_topics = raw_selected_topics or topics_all
 
-    # กำหนดลำดับหัวข้อที่จะขึ้นก่อน
     ordered_topics = st.multiselect(
         "Topic Order (First = Starts First)",
         options=base_topics,
         default=base_topics,
     ) or base_topics
 
-    # เลือกหัวข้อย่อยและจำกัดจำนวนหัวข้อย่อยต่อเรื่อง
     valid_sfs = allowed_subformats(ordered_topics[0])
     max_sf_count = st.slider(
         "Max Sub-formats per Topic",
@@ -1114,6 +1184,13 @@ with col_ctrl:
     )
     selected_sfs = (picked_sfs or valid_sfs)[:max_sf_count]
 
+    clock_mode = st.selectbox(
+        "Clock Minute Mode",
+        ["Auto by Topic / Stage", "Hour (:00)", "Half Hour (:30)", "5-Minute Intervals"],
+        index=0,
+    )
+    clock_draw_hands = st.checkbox("Blank Clock — Students Draw Hands (No Hands)", value=False)
+
     total_pages = st.selectbox("Pages (10 to 100, step 10)", list(range(10, 101, 10)), index=2)
 
     pacing_mode = st.radio(
@@ -1124,9 +1201,7 @@ with col_ctrl:
     custom_counts: Dict[str, int] = {}
     if pacing_mode == "Custom Pages per Topic":
         default_eq = max(1, int(total_pages) // max(1, len(ordered_topics)))
-        df_plan = pd.DataFrame(
-            [{"Topic": t, "Pages": default_eq} for t in ordered_topics]
-        )
+        df_plan = pd.DataFrame([{"Topic": t, "Pages": default_eq} for t in ordered_topics])
         edited_plan = st.data_editor(
             df_plan,
             hide_index=True,
@@ -1136,10 +1211,7 @@ with col_ctrl:
                 "Pages": st.column_config.NumberColumn(min_value=0, max_value=100, step=1),
             },
         )
-        custom_counts = {
-            str(r["Topic"]): int(r["Pages"])
-            for _, r in edited_plan.iterrows()
-        }
+        custom_counts = {str(r["Topic"]): int(r["Pages"]) for _, r in edited_plan.iterrows()}
 
     topic_plan = _allocate_topic_pages(
         ordered_topics=ordered_topics,
@@ -1189,6 +1261,8 @@ with col_prev:
         ink_saver_bw=ink_saver_bw,
         answer_mode=show_key_preview,
         custom_uris_key=tuple(custom_uris),
+        clock_mode=clock_mode,
+        clock_draw_hands=clock_draw_hands,
     )
     if prev_png:
         st.image(prev_png, use_container_width=True)
@@ -1199,6 +1273,8 @@ if gen_btn:
             _generate_planned_pages(grade, topic_plan, selected_sfs, int(seed)),
             grade,
             int(seed),
+            clock_mode=clock_mode,
+            clock_draw_hands=clock_draw_hands,
         )
         qa_v6 = verify_v6_pages(pages_data, expected_per_page=probs_per_page)
         ws_pdf = HTML(
