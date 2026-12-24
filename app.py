@@ -1,9 +1,10 @@
 """
 app.py
-Happy Paws Learning — Worksheet Factory (Complete & Compact)
+Happy Paws Learning — Worksheet Factory (Full Production Version)
 (Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP
  + Topic-Scoped Kid-Sized Same-Group Custom Visuals + Topic Pacing & Sub-format Planner
- + Clock Draw Hands Mode & 5-Minute Intervals + Compact 1-Screen Control Panel)
+ + Clock Draw Hands Mode & 5-Minute Intervals + Compact 1-Screen Control Panel
+ + Plug-in Vision Clone & GitHub Assets Studio)
 """
 import base64
 from functools import lru_cache
@@ -14,8 +15,9 @@ import os
 import random
 import re
 from typing import Any, Dict, List, Optional, Tuple
-from PIL import Image, ImageDraw, ImageFont
+
 import pandas as pd
+from PIL import Image, ImageDraw, ImageFont
 import streamlit as st
 from weasyprint import HTML
 
@@ -31,6 +33,7 @@ from fonts_setup import build_font_face_css
 from models import LayoutConfig, MetaConfig, ProblemItem, ThemeConfig, WorksheetContext
 from pack_exporter import build_tpt_pack_zip
 from qa_verifier import verify_v6_pages
+from vision_clone_studio import render_vision_clone_studio
 
 try:
     import pymupdf as _pdfmod
@@ -93,7 +96,7 @@ def _custom_picture_group_html(
     if not uris or n == 0:
         return ""
 
-    # 1 กลุ่ม = สัตว์/ภาพชนิดเดียวกันเสมอ ไม่ปนหลายชนิดในกลุ่มเดียว
+    # 1 กลุ่ม = ภาพชนิดเดียวกันเสมอ ไม่ปนหลายชนิดในกลุ่มเดียว
     uri = uris[seed_offset % len(uris)]
 
     if n >= 10:
@@ -1152,8 +1155,8 @@ st.set_page_config(page_title="Happy Paws Learning — Worksheet Factory", layou
 st.markdown(
     """
     <style>
-      .block-container { padding-top: 0.75rem; padding-bottom: 0.65rem; max-width: 1440px; }
-      div[data-testid="stVerticalBlock"] > div { gap: 0.36rem; }
+      .block-container { padding-top: 0.72rem; padding-bottom: 0.65rem; max-width: 1440px; }
+      div[data-testid="stVerticalBlock"] > div { gap: 0.35rem; }
       .stButton > button { padding-top: 0.38rem; padding-bottom: 0.38rem; font-weight: 700; border-radius: 8px; }
       .hp-head {
         display: flex; align-items: baseline; justify-content: space-between;
@@ -1180,6 +1183,16 @@ st.markdown(
     "</div>",
     unsafe_allow_html=True,
 )
+
+app_mode = st.radio(
+    "Mode",
+    ["Worksheet Factory", "Vision Clone & GitHub Assets"],
+    horizontal=True,
+    label_visibility="collapsed",
+)
+if app_mode == "Vision Clone & GitHub Assets":
+    render_vision_clone_studio(default_store_name="Happy Paws Learning")
+    st.stop()
 
 col_ctrl, col_prev = st.columns([0.96, 1.44], gap="medium")
 
