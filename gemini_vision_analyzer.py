@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 import io
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 import urllib.error
 import urllib.request
 
@@ -30,6 +31,15 @@ MODEL_CANDIDATES = [
     "gemini-helium",
 ]
 
+_PROXY_ENV_KEYS = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+)
+
 
 def _clean_secret(val: str) -> str:
     s = str(val or "").strip().strip('"').strip("'")
@@ -51,8 +61,22 @@ def get_gemini_api_key(override_key: str = "") -> str:
     return ""
 
 
-def _build_no_proxy_opener() -> urllib.request.OpenerDirector:
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+@contextmanager
+def _isolated_no_proxy_env() -> Iterator[None]:
+    saved_env = {k: os.environ.get(k) for k in _PROXY_ENV_KEYS}
+    orig_getproxies = urllib.request.getproxies
+    try:
+        for k in _PROXY_ENV_KEYS:
+            os.environ.pop(k, None)
+        urllib.request.getproxies = lambda: {}  # type: ignore[assignment]
+        yield
+    finally:
+        urllib.request.getproxies = orig_getproxies  # type: ignore[assignment]
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def _prepare_jpeg_b64(image_bytes: bytes, max_side: int = 1600) -> Tuple[str, Tuple[int, int]]:
@@ -86,49 +110,42 @@ def _extract_json_object(raw_text: str) -> Dict[str, Any]:
     return json.loads(text)
 
 
-def _post_gemini_json(
+def _request_gemini(
+    method: str,
     url: str,
     headers: Dict[str, str],
-    payload: Dict[str, Any],
+    payload: Optional[Dict[str, Any]] = None,
     timeout: int = 45,
 ) -> Tuple[int, str]:
-    body_bytes = json.dumps(payload).encode("utf-8")
+    body_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
 
-    session = requests.Session()
-    session.trust_env = False
-    try:
-        resp = session.post(url, headers=headers, data=body_bytes, timeout=timeout)
-        return resp.status_code, resp.text
-    except requests.exceptions.RequestException:
-        opener = _build_no_proxy_opener()
-        req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
+    with _isolated_no_proxy_env():
+        session = requests.Session()
+        session.trust_env = False
+        session.proxies = {}
         try:
-            with opener.open(req, timeout=timeout) as r:
-                return int(r.status), r.read().decode("utf-8", errors="replace")
-        except urllib.error.HTTPError as e:
-            return int(e.code), e.read().decode("utf-8", errors="replace")
-    finally:
-        session.close()
+            resp = session.request(method, url, headers=headers, data=body_bytes, timeout=timeout)
+            return resp.status_code, resp.text
+        except Exception:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+            try:
+                with opener.open(req, timeout=timeout) as r:
+                    status = int(getattr(r, "status", 200) or 200)
+                    return status, r.read().decode("utf-8", errors="replace")
+            except urllib.error.HTTPError as e:
+                return int(e.code), e.read().decode("utf-8", errors="replace")
+        finally:
+            session.close()
 
 
 def _discover_available_models(api_key: str) -> List[str]:
     url = "[https://generativelanguage.googleapis.com/v1beta/models](https://generativelanguage.googleapis.com/v1beta/models)"
     headers = {"x-goog-api-key": api_key}
-    session = requests.Session()
-    session.trust_env = False
     try:
-        try:
-            resp = session.get(url, headers=headers, timeout=15)
-            if resp.status_code != 200:
-                return []
-            raw_json = resp.text
-        except requests.exceptions.RequestException:
-            opener = _build_no_proxy_opener()
-            req = urllib.request.Request(url, headers=headers, method="GET")
-            with opener.open(req, timeout=15) as r:
-                if int(r.status) != 200:
-                    return []
-                raw_json = r.read().decode("utf-8", errors="replace")
+        status_code, raw_json = _request_gemini("GET", url, headers=headers, timeout=15)
+        if status_code != 200:
+            return []
         items = (json.loads(raw_json) or {}).get("models") or []
         names: List[str] = []
         for item in items:
@@ -142,8 +159,6 @@ def _discover_available_models(api_key: str) -> List[str]:
         return names
     except Exception:
         return []
-    finally:
-        session.close()
 
 
 def analyze_with_gemini(
@@ -206,7 +221,7 @@ def analyze_with_gemini(
             "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
         }
         try:
-            status_code, resp_text = _post_gemini_json(url, headers=headers, payload=payload, timeout=45)
+            status_code, resp_text = _request_gemini("POST", url, headers=headers, payload=payload, timeout=45)
             if status_code in (400, 401, 403, 404, 429):
                 detail = (resp_text or "")[:140].replace("\n", " ")
                 errors.append(f"{model_name}: {status_code} {detail}")
