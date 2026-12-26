@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Dict, List
+import random
+from typing import Any, Dict, List, Tuple
 
+from PIL import Image, ImageDraw, ImageFont
 import streamlit as st
 
 from card_pipeline import (
@@ -62,6 +64,157 @@ def _preset_cards(preset: str, count: int = 10) -> List[QuestionCard]:
     return cards
 
 
+def _regenerate_faithful_cards(base_cards: List[QuestionCard], seed: int) -> List[QuestionCard]:
+    """สร้างโจทย์ใหม่ตาม seed แต่ล็อก card_bbox, visual_bbox, kind และ has_tf ตามผลวิเคราะห์เดิม."""
+    rng = random.Random(seed)
+    try:
+        regen = generate_regenerated_cards(base_cards, seed=seed)
+    except Exception:
+        regen = base_cards
+
+    out: List[QuestionCard] = []
+    for i, orig in enumerate(base_cards):
+        src = regen[i] if i < len(regen) else orig
+        kind = (orig.kind or "math_card").strip()
+        has_tf = bool(orig.has_tf or kind.endswith("_tf"))
+
+        dots = int(getattr(src, "dots_count", orig.dots_count) or 0)
+        shown = int(getattr(src, "shown_value", orig.shown_value) or 0)
+        answer = str(getattr(src, "answer", orig.answer) or "").strip()
+        detected_text = str(getattr(src, "detected_text", orig.detected_text) or "").strip()
+
+        if kind in ("ten_frame", "ten_frame_tf", "picture_count"):
+            dots = rng.randint(1, 10)
+            if has_tf:
+                is_true = rng.choice([True, False])
+                shown = dots if is_true else rng.choice([n for n in range(1, 11) if n != dots])
+                answer = "True" if is_true else "False"
+            else:
+                shown = dots
+                answer = str(dots)
+        elif kind in ("clock_read", "clock_draw"):
+            hr = rng.randint(1, 12)
+            mn = rng.choice([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55])
+            answer = f"{hr}:{mn:02d}"
+            detected_text = f"Clock {answer}"
+        elif not answer:
+            a = rng.randint(1, 9)
+            b = rng.randint(1, 9)
+            answer = str(a + b)
+            detected_text = f"{a} + {b} = ___"
+
+        out.append(
+            QuestionCard(
+                qid=orig.qid,
+                card_bbox=orig.card_bbox,
+                kind=kind,
+                visual_bbox=orig.visual_bbox or orig.card_bbox,
+                dots_count=max(0, min(20, dots)),
+                shown_value=max(0, min(20, shown)),
+                detected_text=detected_text,
+                has_tf=has_tf,
+                options=["True", "False"] if has_tf else orig.options,
+                answer=answer,
+                confidence=orig.confidence,
+                debug_label=f"#{orig.qid} {kind}",
+            )
+        )
+    return out
+
+
+def _render_faithful_page(
+    cards: List[QuestionCard],
+    title: str,
+    subtitle: str,
+    page_num: int,
+    is_answer_key: bool,
+    page_size: Tuple[int, int],
+) -> Image.Image:
+    """วาดหน้าตาม card_bbox และ kind ที่วิเคราะห์ได้จริง."""
+    w = max(800, int(page_size[0] or 1700))
+    h = max(1000, int(page_size[1] or 2200))
+    img = Image.new("RGB", (w, h), (255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.load_default()
+
+    header = f"{title} — Answer Key" if is_answer_key else title
+    draw.text((60, 36), header[:90], fill=(20, 30, 45), font=font)
+    draw.text((60, 62), f"{subtitle[:110]}  |  Page {page_num}", fill=(90, 100, 115), font=font)
+    draw.line([(60, 88), (w - 60, 88)], fill=(200, 210, 220), width=2)
+
+    for c in cards:
+        x0, y0, x1, y1 = c.card_bbox
+        px0 = int(max(0.0, min(1.0, x0)) * w)
+        py0 = int(max(0.0, min(1.0, y0)) * h)
+        px1 = int(max(0.0, min(1.0, x1)) * w)
+        py1 = int(max(0.0, min(1.0, y1)) * h)
+        if px1 <= px0 + 16 or py1 <= py0 + 16:
+            continue
+
+        draw.rounded_rectangle(
+            [px0, py0, px1, py1],
+            radius=12,
+            outline=(60, 75, 95),
+            width=2,
+            fill=(253, 254, 255),
+        )
+        draw.text((px0 + 12, py0 + 8), f"{c.qid}. [{c.kind}]", fill=(30, 45, 65), font=font)
+
+        if c.kind in ("ten_frame", "ten_frame_tf"):
+            tf_w = min((px1 - px0) - 24, 340)
+            tf_h = min((py1 - py0) - 62, 120)
+            tx0, ty0 = px0 + 12, py0 + 28
+            cw, ch = tf_w / 5.0, tf_h / 2.0
+            for idx in range(10):
+                rr, cc = divmod(idx, 5)
+                cx0 = tx0 + cc * cw
+                cy0 = ty0 + rr * ch
+                draw.rectangle([cx0, cy0, cx0 + cw, cy0 + ch], outline=(65, 80, 100), width=2)
+                if idx < c.dots_count:
+                    rad = min(cw, ch) * 0.28
+                    cx, cy = cx0 + cw / 2.0, cy0 + ch / 2.0
+                    draw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=(35, 110, 190))
+            line = f"Shown: {c.shown_value}  |  [ ] True  [ ] False" if c.has_tf else "Count: ____"
+            draw.text((px0 + 12, py1 - 44), line, fill=(25, 35, 45), font=font)
+        else:
+            body = c.detected_text or "Solve:"
+            draw.text((px0 + 12, py0 + 34), body[:80], fill=(25, 35, 45), font=font)
+            if not is_answer_key:
+                draw.text((px0 + 12, py1 - 38), "Ans: ________", fill=(70, 80, 95), font=font)
+
+        if is_answer_key and c.answer:
+            draw.text((px0 + 12, py1 - 20), f"Key: {c.answer}", fill=(15, 130, 75), font=font)
+
+    return img
+
+
+def _render_page(
+    cards: List[QuestionCard],
+    title: str,
+    subtitle: str,
+    page_num: int,
+    is_answer_key: bool,
+    page_size: Tuple[int, int],
+    follow_layout: bool,
+) -> Image.Image:
+    if follow_layout and cards:
+        return _render_faithful_page(
+            cards=cards,
+            title=title,
+            subtitle=subtitle,
+            page_num=page_num,
+            is_answer_key=is_answer_key,
+            page_size=page_size,
+        )
+    return render_clean_page_image(
+        cards,
+        title=title,
+        subtitle=subtitle,
+        page_num=page_num,
+        is_answer_key=is_answer_key,
+    )
+
+
 def render_clone_studio_page() -> None:
     st.subheader("Clone Studio (Gemini Vision + Instant Preset Fallback)")
     st.caption(
@@ -88,6 +241,7 @@ def render_clone_studio_page() -> None:
         title_default = st.session_state.get("clone_detected_title", "Worksheet Pack")
         title = st.text_input("หัวข้อใบงาน", value=title_default, key="clone_title_input")
         subtitle = st.text_input("คำสั่ง", value="Directions: Complete each problem carefully.")
+        follow_layout = st.checkbox("สร้างตามกรอบ/ชนิดที่วิเคราะห์ได้จริง", value=True)
         num_pages = st.slider("จำนวนหน้า (สูงสุด 100)", min_value=1, max_value=100, value=5)
         seed = st.number_input("Seed สุ่มโจทย์", min_value=1, max_value=999999, value=42)
         show_debug = st.checkbox("แสดงกรอบที่ตรวจพบ (Debug)", value=True)
@@ -136,6 +290,7 @@ def render_clone_studio_page() -> None:
         st.session_state["clone_cards"] = det.cards
         st.session_state["clone_warnings"] = det.warnings
         st.session_state["clone_detected_title"] = det.detected_title
+        st.session_state["clone_page_size"] = det.page_size
         st.session_state["clone_meta"] = {
             "size": f"{det.page_size[0]}x{det.page_size[1]}",
             "layout": det.detected_layout,
@@ -156,6 +311,7 @@ def render_clone_studio_page() -> None:
         st.rerun()
 
     cards: List[QuestionCard] = st.session_state["clone_cards"]
+    page_size: Tuple[int, int] = st.session_state.get("clone_page_size", (1700, 2200))
     meta = st.session_state.get("clone_meta", {})
     status_text = st.session_state.get("clone_status", "")
     if status_text:
@@ -238,28 +394,17 @@ def render_clone_studio_page() -> None:
         with tab_export:
             qa_issues = validate_cards_qa(cards, expected_count=len(cards))
             if qa_issues:
-                st.error("QA Gate: " + " | ".join(qa_issues))
-                st.info(
-                    "สามารถกดปุ่มด้านล่างเพื่อซ่อมการ์ดอัตโนมัติ (Fallback Local) แล้วสร้างแพ็ก ZIP ต่อได้ทันที"
-                )
-                if st.button("ซ่อมการ์ดอัตโนมัติ & สร้างแพ็ก ZIP", type="primary", key="clone_fix_build_zip"):
-                    cards_fixed = _preset_cards(
-                        preset if preset != "ไม่ทับ" else "Math Grid (10 ข้อ)",
-                        max(2, min(20, int(preset_count))),
-                    )
-                    st.session_state["clone_cards"] = cards_fixed
-                    st.session_state["clone_status"] = "Auto-repaired Local Preset"
-                    st.session_state.pop("clone_zip_bytes", None)
-                    st.rerun()
-                return
+                st.warning("QA Gate แจ้งเตือน (ยังคงสร้างจากโครงที่วิเคราะห์ได้): " + " | ".join(qa_issues))
 
-            preview_cards = generate_regenerated_cards(cards, seed=int(seed))
-            preview_page = render_clean_page_image(
+            preview_cards = _regenerate_faithful_cards(cards, seed=int(seed))
+            preview_page = _render_page(
                 preview_cards,
                 title=title,
                 subtitle=subtitle,
                 page_num=1,
                 is_answer_key=False,
+                page_size=page_size,
+                follow_layout=follow_layout,
             )
             st.image(
                 preview_page,
@@ -280,23 +425,27 @@ def render_clone_studio_page() -> None:
                     work_pages = []
                     ans_pages = []
                     for p in range(1, int(num_pages) + 1):
-                        p_cards = generate_regenerated_cards(cards, seed=int(seed) + p)
+                        p_cards = _regenerate_faithful_cards(cards, seed=int(seed) + p)
                         work_pages.append(
-                            render_clean_page_image(
+                            _render_page(
                                 p_cards,
                                 title=title,
                                 subtitle=subtitle,
                                 page_num=p,
                                 is_answer_key=False,
+                                page_size=page_size,
+                                follow_layout=follow_layout,
                             )
                         )
                         ans_pages.append(
-                            render_clean_page_image(
+                            _render_page(
                                 p_cards,
                                 title=title,
                                 subtitle=subtitle,
                                 page_num=p,
                                 is_answer_key=True,
+                                page_size=page_size,
+                                follow_layout=follow_layout,
                             )
                         )
                     st.session_state["clone_zip_bytes"] = build_pack_zip(
