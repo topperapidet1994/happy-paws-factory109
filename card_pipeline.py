@@ -1,13 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import io
 import math
 import os
 import random
 import re
-import zipfile
-from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
+import zipfile
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -20,13 +20,45 @@ except ImportError:
 BBox = Tuple[float, float, float, float]  # normalized (x0, y0, x1, y1) in [0, 1]
 PAGE_W, PAGE_H = 612.0, 792.0  # US Letter 8.5 x 11 in
 
+FONT_DIRS = [
+    ".",
+    "assets",
+    "assets/fonts",
+    "fonts",
+    "static/fonts",
+    "/usr/share/fonts/truetype/noto",
+    "/usr/share/fonts/truetype/dejavu",
+]
+
 FONT_CANDIDATES = [
     "KGPrimaryPenmanship.ttf",
     "assets/KGPrimaryPenmanship.ttf",
     "fonts/KGPrimaryPenmanship.ttf",
+    "NotoSansThai-Bold.ttf",
+    "Sarabun-Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ]
+
+FONT_PRESET_FILES = {
+    "auto": [
+        "KGPrimaryPenmanship.ttf",
+        "NotoSansThai-Bold.ttf",
+        "DejaVuSans-Bold.ttf",
+    ],
+    "penmanship": [
+        "KGPrimaryPenmanship.ttf",
+        "DejaVuSans-Bold.ttf",
+    ],
+    "noto_thai": [
+        "NotoSansThai-Bold.ttf",
+        "DejaVuSans-Bold.ttf",
+    ],
+    "sarabun": [
+        "Sarabun-Bold.ttf",
+        "DejaVuSans-Bold.ttf",
+    ],
+}
 
 
 @dataclass
@@ -54,14 +86,117 @@ class DetectionResult:
     warnings: List[str] = field(default_factory=list)
 
 
-def _load_font(size: int) -> ImageFont.ImageFont:
+@dataclass
+class BlueprintRenderSpec:
+    title: str = "Multiplication Practice"
+    subtitle: str = "Directions: Complete each problem carefully."
+    accent_hex: str = "#1E3A5F"
+    frame_style: str = "double"       # double | dashed | rounded
+    card_style: str = "rounded"       # rounded | dashed | sharp
+    font_preset: str = "auto"         # auto | penmanship | noto_thai | sarabun
+    cols: int = 4
+    rows: int = 5
+    math_mode: str = "mul_2x1"        # mul_2x1 | mul_table | add_2d | sub_2d | ten_frame_tf | clock_read
+    min_a: int = 12
+    max_a: int = 99
+    min_b: int = 2
+    max_b: int = 9
+    show_name_line: bool = True
+    show_score_box: bool = True
+
+
+def _contains_thai(text: str) -> bool:
+    return any("\u0e00" <= ch <= "\u0e7f" for ch in (text or ""))
+
+
+def _ensure_english(text: str, fallback: str) -> str:
+    cleaned = " ".join(str(text or "").split()).strip()
+    if not cleaned or _contains_thai(cleaned):
+        return fallback
+    return cleaned
+
+
+def _resolve_font_path(preset: str = "auto") -> Optional[str]:
+    names = FONT_PRESET_FILES.get(preset, FONT_PRESET_FILES["auto"])
+    for name in names:
+        for base in FONT_DIRS:
+            p = os.path.join(base, name)
+            if os.path.isfile(p):
+                return p
     for path in FONT_CANDIDATES:
-        if os.path.exists(path):
-            try:
-                return ImageFont.truetype(path, size=size)
-            except OSError:
-                continue
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def _load_font(size: int, preset: str = "auto") -> ImageFont.ImageFont:
+    sz = max(12, int(size))
+    fp = _resolve_font_path(preset)
+    if fp:
+        try:
+            return ImageFont.truetype(fp, size=sz)
+        except OSError:
+            pass
     return ImageFont.load_default()
+
+
+def _text_size(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont) -> Tuple[int, int]:
+    bbox = draw.textbbox((0, 0), text, font=font)
+    return max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
+
+
+def _fit_font(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    preset: str,
+    max_w: int,
+    max_h: int,
+    start_size: int,
+    min_size: int = 14,
+) -> ImageFont.ImageFont:
+    size = max(min_size, int(start_size))
+    while size > min_size:
+        f = _load_font(size, preset)
+        tw, th = _text_size(draw, text, f)
+        if tw <= max_w and th <= max_h:
+            return f
+        size -= 2
+    return _load_font(min_size, preset)
+
+
+def _draw_dashed_rect(
+    draw: ImageDraw.ImageDraw,
+    box: Tuple[int, int, int, int],
+    fill: str,
+    width: int = 3,
+    dash: int = 16,
+    gap: int = 10,
+) -> None:
+    x0, y0, x1, y1 = box
+    x = x0
+    while x < x1:
+        xe = min(x1, x + dash)
+        draw.line([(x, y0), (xe, y0)], fill=fill, width=width)
+        draw.line([(x, y1), (xe, y1)], fill=fill, width=width)
+        x += dash + gap
+    y = y0
+    while y < y1:
+        ye = min(y1, y + dash)
+        draw.line([(x0, y), (x0, ye)], fill=fill, width=width)
+        draw.line([(x1, y), (x1, ye)], fill=fill, width=width)
+        y += dash + gap
+
+
+def _draw_right_aligned(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    right_x: int,
+    y: int,
+    font: ImageFont.ImageFont,
+    fill: str,
+) -> None:
+    tw, _ = _text_size(draw, text, font)
+    draw.text((right_x - tw, y), text, fill=fill, font=font)
 
 
 def _clamp_bbox(b: BBox) -> BBox:
@@ -317,7 +452,7 @@ def validate_cards_qa(cards: List[QuestionCard], expected_count: Optional[int] =
     return issues
 
 
-def draw_ten_frame_image(dots_count: int, width: int = 560, height: int = 210) -> Image.Image:
+def draw_ten_frame_image(dots_count: int, width: int = 560, height: int = 210, dot_color: str = "#0F172A") -> Image.Image:
     dots_count = max(0, min(10, int(dots_count)))
     im = Image.new("RGB", (width, height), "#FFFFFF")
     draw = ImageDraw.Draw(im)
@@ -339,8 +474,232 @@ def draw_ten_frame_image(dots_count: int, width: int = 560, height: int = 210) -
         r, c = divmod(i, 5)
         cx = pad_x + (c + 0.5) * cell_w
         cy = pad_y + (r + 0.5) * cell_h
-        draw.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill="#0F172A")
+        draw.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=dot_color)
     return im
+
+
+def draw_clock_image(hour: int, minute: int, size: int = 200, accent_hex: str = "#1E3A5F") -> Image.Image:
+    im = Image.new("RGB", (size, size), "#FFFFFF")
+    draw = ImageDraw.Draw(im)
+    cx = cy = size // 2
+    rad = int(size * 0.42)
+    draw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], outline="#1E293B", width=4, fill="#FFFFFF")
+
+    for h_idx in range(12):
+        ang = math.radians(h_idx * 30 - 90)
+        x0 = cx + math.cos(ang) * (rad * 0.80)
+        y0 = cy + math.sin(ang) * (rad * 0.80)
+        x1 = cx + math.cos(ang) * (rad * 0.94)
+        y1 = cy + math.sin(ang) * (rad * 0.94)
+        draw.line([(x0, y0), (x1, y1)], fill="#0F172A", width=3)
+
+    hr_ang = math.radians(((hour % 12) + minute / 60.0) * 30 - 90)
+    min_ang = math.radians(minute * 6 - 90)
+    draw.line([(cx, cy), (cx + math.cos(hr_ang) * rad * 0.52, cy + math.sin(hr_ang) * rad * 0.52)], fill="#0F172A", width=6)
+    draw.line([(cx, cy), (cx + math.cos(min_ang) * rad * 0.78, cy + math.sin(min_ang) * rad * 0.78)], fill=accent_hex, width=4)
+    draw.ellipse([cx - 6, cy - 6, cx + 6, cy + 6], fill=accent_hex)
+    return im
+
+
+def build_cards_from_blueprint(spec: BlueprintRenderSpec, seed: int = 42, page_num: int = 1) -> List[QuestionCard]:
+    rng = random.Random(int(seed) * 10007 + int(page_num) * 131)
+    total = max(1, int(spec.cols) * int(spec.rows))
+    cards: List[QuestionCard] = []
+
+    for i in range(total):
+        mode = spec.math_mode
+        dots = 0
+        shown = 0
+        has_tf = False
+        text = ""
+        ans = ""
+
+        if mode == "ten_frame_tf":
+            has_tf = True
+            dots = rng.randint(1, 10)
+            is_true = rng.choice([True, False])
+            shown = dots if is_true else rng.choice([n for n in range(1, 11) if n != dots])
+            text = f"Shown: {shown}"
+            ans = "True" if is_true else "False"
+        elif mode == "clock_read":
+            hr = rng.randint(1, 12)
+            mn = rng.choice([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55])
+            text = f"{hr}:{mn:02d}"
+            ans = text
+        elif mode == "add_2d":
+            a = rng.randint(max(10, spec.min_a), max(12, spec.max_a))
+            b = rng.randint(max(2, spec.min_b), max(10, spec.max_b))
+            text = f"{a}|+|{b}"
+            ans = str(a + b)
+        elif mode == "sub_2d":
+            a = rng.randint(max(20, spec.min_a), max(25, spec.max_a))
+            b = rng.randint(1, max(2, min(a - 1, spec.max_b)))
+            text = f"{a}|-|{b}"
+            ans = str(a - b)
+        elif mode == "mul_table":
+            a = rng.randint(2, 12)
+            b = rng.randint(2, 12)
+            text = f"{a}|x|{b}"
+            ans = str(a * b)
+        else:
+            a = rng.randint(max(10, spec.min_a), max(12, spec.max_a))
+            b = rng.randint(max(2, spec.min_b), max(9, spec.max_b))
+            text = f"{a}|x|{b}"
+            ans = str(a * b)
+
+        cards.append(
+            QuestionCard(
+                qid=i + 1,
+                card_bbox=(0.0, 0.0, 1.0, 1.0),
+                kind=mode,
+                visual_bbox=(0.0, 0.0, 1.0, 1.0),
+                dots_count=dots,
+                shown_value=shown,
+                detected_text=text,
+                has_tf=has_tf,
+                options=["True", "False"] if has_tf else [],
+                answer=ans,
+                confidence=1.0,
+                debug_label="",
+            )
+        )
+    return cards
+
+
+def render_blueprint_page_image(
+    spec: BlueprintRenderSpec,
+    cards: List[QuestionCard],
+    page_num: int = 1,
+    total_pages: int = 1,
+    is_answer_key: bool = False,
+    canvas_w: int = 1700,
+    canvas_h: int = 2200,
+) -> Image.Image:
+    page = Image.new("RGB", (canvas_w, canvas_h), "#FFFFFF")
+    draw = ImageDraw.Draw(page)
+
+    preset = spec.font_preset if spec.font_preset in FONT_PRESET_FILES else "auto"
+    accent = "#B91C1C" if is_answer_key else (spec.accent_hex or "#1E3A5F")
+    banner_bg = "#FEF2F2" if is_answer_key else "#F1F5F9"
+
+    title_en = _ensure_english(spec.title, "Math Practice Worksheet")
+    subtitle_en = _ensure_english(spec.subtitle, "Directions: Complete each problem carefully.")
+
+    outer = int(min(canvas_w, canvas_h) * 0.042)
+    ox0, oy0, ox1, oy1 = outer, outer, canvas_w - outer, canvas_h - outer
+    if spec.frame_style == "double":
+        draw.rounded_rectangle([ox0, oy0, ox1, oy1], radius=24, outline=accent, width=6)
+        inset = int(outer * 0.28)
+        draw.rounded_rectangle([ox0 + inset, oy0 + inset, ox1 - inset, oy1 - inset], radius=18, outline="#94A3B8", width=2)
+    elif spec.frame_style == "dashed":
+        _draw_dashed_rect(draw, (ox0, oy0, ox1, oy1), fill=accent, width=5, dash=22, gap=14)
+    else:
+        draw.rounded_rectangle([ox0, oy0, ox1, oy1], radius=38, outline=accent, width=6)
+
+    pad_x = int(canvas_w * 0.072)
+    top_y = int(canvas_h * 0.058)
+    banner_h = int(canvas_h * 0.076)
+    draw.rounded_rectangle([pad_x, top_y, canvas_w - pad_x, top_y + banner_h], radius=18, fill=banner_bg, outline=accent, width=3)
+
+    heading = f"{title_en} — Answer Key" if is_answer_key else title_en
+    f_title = _fit_font(draw, heading, preset, max_w=int((canvas_w - pad_x * 2) * 0.76), max_h=int(banner_h * 0.54), start_size=int(canvas_w * 0.028))
+    _, th = _text_size(draw, heading, f_title)
+    draw.text((pad_x + 24, top_y + (banner_h - th) // 2 - 2), heading, fill=accent if is_answer_key else "#0F172A", font=f_title)
+
+    f_badge = _load_font(max(16, int(canvas_w * 0.0145)), preset)
+    badge = f"Page {page_num}/{max(1, total_pages)}"
+    bw, bh = _text_size(draw, badge, f_badge)
+    draw.rounded_rectangle([canvas_w - pad_x - bw - 34, top_y + (banner_h - bh) // 2 - 8, canvas_w - pad_x - 16, top_y + (banner_h + bh) // 2 + 8], radius=12, fill=accent)
+    draw.text((canvas_w - pad_x - bw - 25, top_y + (banner_h - bh) // 2 - 2), badge, fill="#FFFFFF", font=f_badge)
+
+    meta_y = top_y + banner_h + int(canvas_h * 0.016)
+    f_meta = _load_font(max(16, int(canvas_w * 0.0145)), preset)
+    meta_parts = []
+    if spec.show_name_line:
+        meta_parts.append("Name: _____________________________")
+    if spec.show_score_box:
+        meta_parts.append("Score: _______")
+    if meta_parts:
+        draw.text((pad_x, meta_y), "    ".join(meta_parts), fill="#334155", font=f_meta)
+        meta_y += int(canvas_h * 0.028)
+    draw.text((pad_x, meta_y), subtitle_en, fill="#475569", font=f_meta)
+
+    grid_top = meta_y + int(canvas_h * 0.036)
+    grid_bottom = canvas_h - int(canvas_h * 0.064)
+    grid_w = canvas_w - pad_x * 2
+    grid_h = max(300, grid_bottom - grid_top)
+
+    cols = max(1, int(spec.cols))
+    rows = max(1, int(spec.rows))
+    gap_x = max(12, int(grid_w * 0.022))
+    gap_y = max(12, int(grid_h * 0.018))
+    cell_w = (grid_w - gap_x * (cols - 1)) / cols
+    cell_h = (grid_h - gap_y * (rows - 1)) / rows
+
+    f_qid = _load_font(max(15, int(canvas_w * 0.013)), preset)
+
+    for idx, c in enumerate(cards[: cols * rows]):
+        r, col = divmod(idx, cols)
+        x0 = int(pad_x + col * (cell_w + gap_x))
+        y0 = int(grid_top + r * (cell_h + gap_y))
+        x1 = int(x0 + cell_w)
+        y1 = int(y0 + cell_h)
+
+        if spec.card_style == "rounded":
+            draw.rounded_rectangle([x0, y0, x1, y1], radius=16, outline="#475569", width=3, fill="#FFFFFF")
+        elif spec.card_style == "dashed":
+            _draw_dashed_rect(draw, (x0, y0, x1, y1), fill="#64748B", width=2, dash=10, gap=6)
+        else:
+            draw.rectangle([x0, y0, x1, y1], outline="#64748B", width=2, fill="#FFFFFF")
+
+        draw.text((x0 + 12, y0 + 8), f"{c.qid}.", fill=accent, font=f_qid)
+
+        if c.kind == "ten_frame_tf":
+            tf_w = max(160, min(int(cell_w * 0.84), int(cell_h * 0.54) * 2))
+            tf_h = max(70, min(int(cell_h * 0.48), 160))
+            tx0 = x0 + (int(cell_w) - tf_w) // 2
+            ty0 = y0 + int(cell_h * 0.22)
+            page.paste(draw_ten_frame_image(c.dots_count, width=tf_w, height=tf_h, dot_color=accent), (tx0, ty0))
+            f_lbl = _load_font(max(15, int(cell_h * 0.13)), preset)
+            lbl = f"{c.detected_text}  |  Answer: {c.answer}" if is_answer_key else f"{c.detected_text}  |  [ ] True  [ ] False"
+            draw.text((x0 + 14, y1 - int(cell_h * 0.20)), lbl, fill="#B91C1C" if is_answer_key else "#1E293B", font=f_lbl)
+        elif c.kind == "clock_read" and ":" in c.detected_text:
+            try:
+                hr_s, mn_s = c.detected_text.split(":", 1)
+                clk_sz = max(90, min(int(cell_w * 0.52), int(cell_h * 0.56)))
+                clk_im = draw_clock_image(int(hr_s), int(mn_s), size=clk_sz, accent_hex=accent)
+                page.paste(clk_im, (x0 + (int(cell_w) - clk_sz) // 2, y0 + int(cell_h * 0.18)))
+            except Exception:
+                pass
+            f_lbl = _load_font(max(16, int(cell_h * 0.14)), preset)
+            lbl = f"Time: {c.answer}" if is_answer_key else "Time: _____"
+            draw.text((x0 + 16, y1 - int(cell_h * 0.20)), lbl, fill="#B91C1C" if is_answer_key else "#0F172A", font=f_lbl)
+        elif "|" in c.detected_text:
+            a_str, op, b_str = c.detected_text.split("|", 2)
+            inner_h = (y1 - y0) - 24
+            f_num = _fit_font(draw, "888", preset, max_w=int(cell_w * 0.55), max_h=int(inner_h * 0.28), start_size=int(cell_h * 0.23), min_size=18)
+            f_op = _load_font(max(20, int(inner_h * 0.22)), preset)
+            f_ans = _fit_font(draw, c.answer or "8888", preset, max_w=int(cell_w * 0.62), max_h=int(inner_h * 0.24), start_size=int(cell_h * 0.20), min_size=16)
+
+            right_x = x1 - int(cell_w * 0.14)
+            y_top = y0 + int(cell_h * 0.12)
+            y_bot = y0 + int(cell_h * 0.40)
+            y_line = y0 + int(cell_h * 0.70)
+
+            _draw_right_aligned(draw, a_str, right_x, y_top, f_num, "#0F172A")
+            draw.text((x0 + int(cell_w * 0.16), y_bot + 2), op, fill=accent, font=f_op)
+            _draw_right_aligned(draw, b_str, right_x, y_bot, f_num, "#0F172A")
+            draw.line([(x0 + int(cell_w * 0.12), y_line), (x1 - int(cell_w * 0.08), y_line)], fill="#0F172A", width=3)
+            if is_answer_key and c.answer:
+                _draw_right_aligned(draw, c.answer, right_x, y_line + 6, f_ans, "#B91C1C")
+        else:
+            info = sanitize_render_text(c.detected_text or c.kind)
+            draw.text((x0 + 18, y0 + int(cell_h * 0.35)), info, fill="#0F172A", font=f_qid)
+            if is_answer_key and c.answer:
+                draw.text((x0 + 18, y1 - int(cell_h * 0.20)), f"Answer: {c.answer}", fill="#B91C1C", font=f_qid)
+
+    draw.text((pad_x, canvas_h - int(canvas_h * 0.042)), "Happy Paws Learning  •  US Letter (8.5 × 11 in)", fill="#64748B", font=f_meta)
+    return page
 
 
 def render_overlay_debug_image(image_bytes: bytes, cards: List[QuestionCard]) -> Image.Image:
@@ -434,7 +793,10 @@ def render_clean_page_image(
     margin_x = 90
     top_y = 70
 
-    header_title = sanitize_render_text(f"{title} — Answer Key" if is_answer_key else title)
+    header_title = _ensure_english(
+        sanitize_render_text(f"{title} — Answer Key" if is_answer_key else title),
+        "Math Practice Worksheet — Answer Key" if is_answer_key else "Math Practice Worksheet",
+    )
     draw.text((margin_x, top_y), header_title, fill=accent_hex, font=f_title)
     draw.rounded_rectangle(
         [canvas_w - 360, top_y + 4, canvas_w - margin_x, top_y + 72],
@@ -445,7 +807,7 @@ def render_clean_page_image(
     draw.text((canvas_w - 340, top_y + 18), f"Score:      /{max(1, len(cards))}", fill="#0F172A", font=f_meta)
 
     draw.line([(margin_x, top_y + 88), (canvas_w - margin_x, top_y + 88)], fill=accent_hex, width=5)
-    draw.text((margin_x, top_y + 106), sanitize_render_text(subtitle), fill="#1E293B", font=f_sub)
+    draw.text((margin_x, top_y + 106), _ensure_english(sanitize_render_text(subtitle), "Directions: Complete each problem carefully."), fill="#1E293B", font=f_sub)
 
     meta_y = top_y + 162
     draw.text((margin_x, meta_y), "Name: ________________________", fill="#334155", font=f_meta)
@@ -477,6 +839,14 @@ def render_clean_page_image(
             tf_y = int(y0 + 46)
             page.paste(draw_ten_frame_image(c.dots_count, width=tf_w, height=tf_h), (tf_x, tf_y))
             foot_y = tf_y + tf_h + 12
+        elif "|" in c.detected_text:
+            a_str, op, b_str = c.detected_text.split("|", 2)
+            right_x = x1 - 44
+            _draw_right_aligned(draw, a_str, right_x, y0 + 22, f_qid, "#0F172A")
+            draw.text((x0 + 68, y0 + 60), op, fill=accent_hex, font=f_qid)
+            _draw_right_aligned(draw, b_str, right_x, y0 + 60, f_qid, "#0F172A")
+            draw.line([(x0 + 62, y0 + 104), (x1 - 36, y0 + 104)], fill="#0F172A", width=3)
+            foot_y = y1 - 44
         else:
             info = sanitize_render_text(c.detected_text or c.kind)
             draw.text((x0 + 78, y0 + 18), info, fill="#334155", font=f_meta)
