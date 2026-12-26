@@ -51,6 +51,10 @@ def get_gemini_api_key(override_key: str = "") -> str:
     return ""
 
 
+def _build_no_proxy_opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _prepare_jpeg_b64(image_bytes: bytes, max_side: int = 1600) -> Tuple[str, Tuple[int, int]]:
     img = Image.open(io.BytesIO(image_bytes))
     img = ImageOps.exif_transpose(img).convert("RGB")
@@ -96,9 +100,10 @@ def _post_gemini_json(
         resp = session.post(url, headers=headers, data=body_bytes, timeout=timeout)
         return resp.status_code, resp.text
     except requests.exceptions.RequestException:
+        opener = _build_no_proxy_opener()
         req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with opener.open(req, timeout=timeout) as r:
                 return int(r.status), r.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             return int(e.code), e.read().decode("utf-8", errors="replace")
@@ -118,8 +123,9 @@ def _discover_available_models(api_key: str) -> List[str]:
                 return []
             raw_json = resp.text
         except requests.exceptions.RequestException:
+            opener = _build_no_proxy_opener()
             req = urllib.request.Request(url, headers=headers, method="GET")
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with opener.open(req, timeout=15) as r:
                 if int(r.status) != 200:
                     return []
                 raw_json = r.read().decode("utf-8", errors="replace")
