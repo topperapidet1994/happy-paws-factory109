@@ -239,6 +239,18 @@ def render_clone_studio_page() -> None:
             qa_issues = validate_cards_qa(cards, expected_count=len(cards))
             if qa_issues:
                 st.error("QA Gate: " + " | ".join(qa_issues))
+                st.info(
+                    "สามารถกดปุ่มด้านล่างเพื่อซ่อมการ์ดอัตโนมัติ (Fallback Local) แล้วสร้างแพ็ก ZIP ต่อได้ทันที"
+                )
+                if st.button("ซ่อมการ์ดอัตโนมัติ & สร้างแพ็ก ZIP", type="primary", key="clone_fix_build_zip"):
+                    cards_fixed = _preset_cards(
+                        preset if preset != "ไม่ทับ" else "Math Grid (10 ข้อ)",
+                        max(2, min(20, int(preset_count))),
+                    )
+                    st.session_state["clone_cards"] = cards_fixed
+                    st.session_state["clone_status"] = "Auto-repaired Local Preset"
+                    st.session_state.pop("clone_zip_bytes", None)
+                    st.rerun()
                 return
 
             preview_cards = generate_regenerated_cards(cards, seed=int(seed))
@@ -255,7 +267,15 @@ def render_clone_studio_page() -> None:
                 use_container_width=True,
             )
 
-            if st.button("2. สร้างแพ็ก ZIP (สูงสุด 100 หน้า)", type="primary"):
+            col_gen, col_dl = st.columns([1.4, 1.0])
+            with col_gen:
+                gen_clicked = st.button(
+                    "2. สร้างแพ็ก ZIP (สูงสุด 100 หน้า)",
+                    type="primary",
+                    use_container_width=True,
+                    key="clone_build_zip_btn",
+                )
+            if gen_clicked:
                 with st.spinner("กำลังสร้าง PDF ใบงาน + เฉลย..."):
                     work_pages = []
                     ans_pages = []
@@ -285,10 +305,20 @@ def render_clone_studio_page() -> None:
                         base_name="happy_paws_cloned_pack",
                     )
 
-            if "clone_zip_bytes" in st.session_state:
-                st.download_button(
-                    label="ดาวน์โหลด ZIP แพ็กใบงาน",
-                    data=st.session_state["clone_zip_bytes"],
-                    file_name="happy_paws_cloned_pack.zip",
-                    mime="application/zip",
-                )
+            zip_bytes = st.session_state.get("clone_zip_bytes")
+            with col_dl:
+                if zip_bytes:
+                    st.download_button(
+                        label="ดาวน์โหลด ZIP แพ็กใบงาน",
+                        data=zip_bytes,
+                        file_name="happy_paws_cloned_pack.zip",
+                        mime="application/zip",
+                        use_container_width=True,
+                    )
+                else:
+                    st.button(
+                        "ดาวน์โหลด ZIP แพ็กใบงาน",
+                        disabled=True,
+                        use_container_width=True,
+                        key="clone_dl_disabled",
+                    )
