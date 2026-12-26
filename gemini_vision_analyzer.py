@@ -6,6 +6,8 @@ import json
 import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
+import urllib.error
+import urllib.request
 
 from PIL import Image, ImageOps
 import requests
@@ -46,16 +48,6 @@ def get_gemini_api_key(override_key: str = "") -> str:
     return ""
 
 
-def _build_session() -> requests.Session:
-    sess = requests.Session()
-    # กัน proxy env ที่ตั้งค่าผิดบนบางโฮสต์ทำให้ requests หา adapter ไม่เจอ
-    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
-        v = os.environ.get(k, "")
-        if v and not v.lower().startswith(("http://", "https://", "socks5://")):
-            sess.proxies[k] = ""
-    return sess
-
-
 def _prepare_jpeg_b64(image_bytes: bytes, max_side: int = 1600) -> Tuple[str, Tuple[int, int]]:
     img = Image.open(io.BytesIO(image_bytes))
     img = ImageOps.exif_transpose(img).convert("RGB")
@@ -87,19 +79,48 @@ def _extract_json_object(raw_text: str) -> Dict[str, Any]:
     return json.loads(text)
 
 
-def _discover_available_models(session: requests.Session, api_key: str) -> List[str]:
-    url = "[https://generativelanguage.googleapis.com/v1beta/models](https://generativelanguage.googleapis.com/v1beta/models)"
-    if not url.startswith("https://"):
-        return []
+def _post_gemini_json(
+    url: str,
+    headers: Dict[str, str],
+    payload: Dict[str, Any],
+    timeout: int = 45,
+) -> Tuple[int, str]:
+    body_bytes = json.dumps(payload).encode("utf-8")
+
+    session = requests.Session()
+    session.trust_env = False
     try:
-        resp = session.get(
-            url,
-            headers={"x-goog-api-key": api_key},
-            timeout=15,
-        )
-        if resp.status_code != 200:
-            return []
-        items = (resp.json() or {}).get("models") or []
+        resp = session.post(url, headers=headers, data=body_bytes, timeout=timeout)
+        return resp.status_code, resp.text
+    except requests.exceptions.InvalidSchema:
+        req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return int(r.status), r.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            return int(e.code), e.read().decode("utf-8", errors="replace")
+    finally:
+        session.close()
+
+
+def _discover_available_models(api_key: str) -> List[str]:
+    url = "[https://generativelanguage.googleapis.com/v1beta/models](https://generativelanguage.googleapis.com/v1beta/models)"
+    headers = {"x-goog-api-key": api_key}
+    session = requests.Session()
+    session.trust_env = False
+    try:
+        try:
+            resp = session.get(url, headers=headers, timeout=15)
+            if resp.status_code != 200:
+                return []
+            raw_json = resp.text
+        except requests.exceptions.InvalidSchema:
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            with urllib.request.urlopen(req, timeout=15) as r:
+                if int(r.status) != 200:
+                    return []
+                raw_json = r.read().decode("utf-8", errors="replace")
+        items = (json.loads(raw_json) or {}).get("models") or []
         names: List[str] = []
         for item in items:
             methods = item.get("supportedGenerationMethods") or []
@@ -112,6 +133,8 @@ def _discover_available_models(session: requests.Session, api_key: str) -> List[
         return names
     except Exception:
         return []
+    finally:
+        session.close()
 
 
 def analyze_with_gemini(
@@ -123,7 +146,6 @@ def analyze_with_gemini(
     if not key:
         return None, "ยังไม่ได้ตั้ง GEMINI_API_KEY (ใส่ใน Secrets, Env หรือช่องกรอกในหน้า Studio)"
 
-    session = _build_session()
     b64_img, orig_size = _prepare_jpeg_b64(image_bytes)
     prompt = (
         "Analyze this elementary math worksheet image and return ONLY valid JSON with this schema:\n"
@@ -146,7 +168,7 @@ def analyze_with_gemini(
         "Rules: bbox values must be normalized floats in [0, 1]. Order cards in reading order. No markdown."
     )
 
-    discovered = _discover_available_models(session, key)
+    discovered = _discover_available_models(key)
     pref = _clean_secret(preferred_model)
     base_candidates = [pref] + [m for m in MODEL_CANDIDATES if m != pref]
     models: List[str] = []
@@ -161,99 +183,97 @@ def analyze_with_gemini(
         "x-goog-api-key": key,
     }
 
-    try:
-        for model_name in models:
-            url = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model_name}:generateContent"
-            payload = {
-                "contents": [
-                    {
-                        "parts": [
-                            {"text": prompt},
-                            {"inline_data": {"mime_type": "image/jpeg", "data": b64_img}},
-                        ]
-                    }
-                ],
-                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
-            }
-            try:
-                resp = session.post(url, headers=headers, json=payload, timeout=45)
-                if resp.status_code in (400, 401, 403, 404, 429):
-                    detail = (resp.text or "")[:140].replace("\n", " ")
-                    errors.append(f"{model_name}: {resp.status_code} {detail}")
-                    if resp.status_code in (401, 403):
-                        break
+    for model_name in models:
+        url = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model_name}:generateContent"
+        payload = {
+            "contents": [
+                {
+                    "parts": [
+                        {"text": prompt},
+                        {"inline_data": {"mime_type": "image/jpeg", "data": b64_img}},
+                    ]
+                }
+            ],
+            "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+        }
+        try:
+            status_code, resp_text = _post_gemini_json(url, headers=headers, payload=payload, timeout=45)
+            if status_code in (400, 401, 403, 404, 429):
+                detail = (resp_text or "")[:140].replace("\n", " ")
+                errors.append(f"{model_name}: {status_code} {detail}")
+                if status_code in (401, 403):
+                    break
+                continue
+            if status_code >= 400:
+                raise RuntimeError(f"HTTP {status_code}: {(resp_text or '')[:140]}")
+            data = json.loads(resp_text)
+            candidates = data.get("candidates") or []
+            parts = ((candidates[0] or {}).get("content") or {}).get("parts") or []
+            text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+            parsed = _extract_json_object(text)
+
+            raw_cards = parsed.get("cards") or []
+            bboxes: List[Any] = []
+            meta_list: List[Dict[str, Any]] = []
+            for idx, item in enumerate(raw_cards, start=1):
+                if not isinstance(item, dict):
                     continue
-                resp.raise_for_status()
-                data = resp.json()
-                candidates = data.get("candidates") or []
-                parts = ((candidates[0] or {}).get("content") or {}).get("parts") or []
-                text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
-                parsed = _extract_json_object(text)
-
-                raw_cards = parsed.get("cards") or []
-                bboxes: List[Any] = []
-                meta_list: List[Dict[str, Any]] = []
-                for idx, item in enumerate(raw_cards, start=1):
-                    if not isinstance(item, dict):
-                        continue
-                    bb = item.get("bbox")
-                    if not (isinstance(bb, (list, tuple)) and len(bb) == 4):
-                        continue
-                    clamped = _clamp_bbox((bb[0], bb[1], bb[2], bb[3]))
-                    bboxes.append(clamped)
-                    meta_list.append(
-                        {
-                            "qid": int(item.get("qid", idx)),
-                            "kind": str(item.get("kind", "math_card")).strip() or "math_card",
-                            "detected_text": str(item.get("detected_text", "")).strip(),
-                            "dots_count": max(0, min(20, int(item.get("dots_count", 0) or 0))),
-                            "shown_value": max(0, min(20, int(item.get("shown_value", 0) or 0))),
-                            "has_tf": bool(item.get("has_tf", False)),
-                            "answer": str(item.get("answer", "")).strip(),
-                        }
-                    )
-
-                dedup_boxes = suppress_nested_boxes(bboxes, containment_thresh=0.72)
-                ordered_boxes = sort_reading_order(dedup_boxes)
-
-                cards: List[QuestionCard] = []
-                for i, box in enumerate(ordered_boxes, start=1):
-                    m = meta_list[i - 1] if i - 1 < len(meta_list) else {}
-                    kind = m.get("kind", "math_card")
-                    has_tf = bool(m.get("has_tf", False))
-                    cards.append(
-                        QuestionCard(
-                            qid=i,
-                            card_bbox=box,
-                            kind=kind,
-                            visual_bbox=box,
-                            dots_count=int(m.get("dots_count", 0)),
-                            shown_value=int(m.get("shown_value", 0)),
-                            detected_text=m.get("detected_text", kind),
-                            has_tf=has_tf,
-                            options=["True", "False"] if has_tf else [],
-                            answer=m.get("answer", ""),
-                            confidence=0.95,
-                            debug_label=f"#{i} {kind}",
-                        )
-                    )
-
-                title = str(parsed.get("title") or "Gemini Detected Worksheet").strip()
-                layout = str(parsed.get("layout") or f"{len(cards)} cards").strip()
-                warnings = [] if cards else ["Gemini ไม่ได้ส่งกรอบการ์ดกลับมา"]
-                return (
-                    DetectionResult(
-                        page_size=orig_size,
-                        detected_title=title,
-                        detected_layout=layout,
-                        cards=cards,
-                        warnings=warnings,
-                    ),
-                    f"สำเร็จด้วย {model_name}",
+                bb = item.get("bbox")
+                if not (isinstance(bb, (list, tuple)) and len(bb) == 4):
+                    continue
+                clamped = _clamp_bbox((bb[0], bb[1], bb[2], bb[3]))
+                bboxes.append(clamped)
+                meta_list.append(
+                    {
+                        "qid": int(item.get("qid", idx)),
+                        "kind": str(item.get("kind", "math_card")).strip() or "math_card",
+                        "detected_text": str(item.get("detected_text", "")).strip(),
+                        "dots_count": max(0, min(20, int(item.get("dots_count", 0) or 0))),
+                        "shown_value": max(0, min(20, int(item.get("shown_value", 0) or 0))),
+                        "has_tf": bool(item.get("has_tf", False)),
+                        "answer": str(item.get("answer", "")).strip(),
+                    }
                 )
-            except Exception as exc:
-                errors.append(f"{model_name}: {exc}")
-    finally:
-        session.close()
+
+            dedup_boxes = suppress_nested_boxes(bboxes, containment_thresh=0.72)
+            ordered_boxes = sort_reading_order(dedup_boxes)
+
+            cards: List[QuestionCard] = []
+            for i, box in enumerate(ordered_boxes, start=1):
+                m = meta_list[i - 1] if i - 1 < len(meta_list) else {}
+                kind = m.get("kind", "math_card")
+                has_tf = bool(m.get("has_tf", False))
+                cards.append(
+                    QuestionCard(
+                        qid=i,
+                        card_bbox=box,
+                        kind=kind,
+                        visual_bbox=box,
+                        dots_count=int(m.get("dots_count", 0)),
+                        shown_value=int(m.get("shown_value", 0)),
+                        detected_text=m.get("detected_text", kind),
+                        has_tf=has_tf,
+                        options=["True", "False"] if has_tf else [],
+                        answer=m.get("answer", ""),
+                        confidence=0.95,
+                        debug_label=f"#{i} {kind}",
+                    )
+                )
+
+            title = str(parsed.get("title") or "Gemini Detected Worksheet").strip()
+            layout = str(parsed.get("layout") or f"{len(cards)} cards").strip()
+            warnings = [] if cards else ["Gemini ไม่ได้ส่งกรอบการ์ดกลับมา"]
+            return (
+                DetectionResult(
+                    page_size=orig_size,
+                    detected_title=title,
+                    detected_layout=layout,
+                    cards=cards,
+                    warnings=warnings,
+                ),
+                f"สำเร็จด้วย {model_name}",
+            )
+        except Exception as exc:
+            errors.append(f"{model_name}: {exc}")
 
     return None, "เรียก Gemini ไม่สำเร็จ (" + " | ".join(errors) + ")"
