@@ -22,9 +22,12 @@ from card_pipeline import (
 )
 
 MODEL_CANDIDATES = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-4-hydrogen",
+    "gemini-helium",
 ]
 
 
@@ -92,7 +95,7 @@ def _post_gemini_json(
     try:
         resp = session.post(url, headers=headers, data=body_bytes, timeout=timeout)
         return resp.status_code, resp.text
-    except requests.exceptions.InvalidSchema:
+    except requests.exceptions.RequestException:
         req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -114,7 +117,7 @@ def _discover_available_models(api_key: str) -> List[str]:
             if resp.status_code != 200:
                 return []
             raw_json = resp.text
-        except requests.exceptions.InvalidSchema:
+        except requests.exceptions.RequestException:
             req = urllib.request.Request(url, headers=headers, method="GET")
             with urllib.request.urlopen(req, timeout=15) as r:
                 if int(r.status) != 200:
@@ -128,7 +131,7 @@ def _discover_available_models(api_key: str) -> List[str]:
                 continue
             raw_name = str(item.get("name") or "")
             short_name = raw_name.split("/")[-1].strip()
-            if "flash" in short_name:
+            if any(k in short_name for k in ("flash", "hydrogen", "helium", "carbon", "neon")):
                 names.append(short_name)
         return names
     except Exception:
@@ -140,7 +143,7 @@ def _discover_available_models(api_key: str) -> List[str]:
 def analyze_with_gemini(
     image_bytes: bytes,
     api_key: str = "",
-    preferred_model: str = "gemini-2.5-flash",
+    preferred_model: str = "gemini-3.8-flash",
 ) -> Tuple[Optional[DetectionResult], str]:
     key = get_gemini_api_key(api_key)
     if not key:
