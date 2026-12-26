@@ -74,6 +74,29 @@ def _extract_json_object(raw_text: str) -> Dict[str, Any]:
     return json.loads(text)
 
 
+def _discover_available_models(api_key: str) -> List[str]:
+    try:
+        resp = requests.get(
+            f"[https://generativelanguage.googleapis.com/v1beta/models?key=](https://generativelanguage.googleapis.com/v1beta/models?key=){api_key}",
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            return []
+        items = (resp.json() or {}).get("models") or []
+        names: List[str] = []
+        for item in items:
+            methods = item.get("supportedGenerationMethods") or []
+            if "generateContent" not in methods:
+                continue
+            raw_name = str(item.get("name") or "")
+            short_name = raw_name.split("/")[-1]
+            if "flash" in short_name or "hydrogen" in short_name:
+                names.append(short_name)
+        return names
+    except Exception:
+        return []
+
+
 def analyze_with_gemini(
     image_bytes: bytes,
     api_key: str = "",
@@ -105,7 +128,13 @@ def analyze_with_gemini(
         "Rules: bbox values must be normalized floats in [0, 1]. Order cards in reading order. No markdown."
     )
 
-    models = [preferred_model] + [m for m in MODEL_CANDIDATES if m != preferred_model]
+    discovered = _discover_available_models(key)
+    base_candidates = [preferred_model] + [m for m in MODEL_CANDIDATES if m != preferred_model]
+    models: List[str] = []
+    for m in discovered + base_candidates:
+        if m and m not in models:
+            models.append(m)
+
     errors: List[str] = []
 
     for model_name in models:
