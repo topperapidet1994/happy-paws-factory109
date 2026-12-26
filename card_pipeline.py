@@ -2,19 +2,28 @@ from __future__ import annotations
 
 import io
 import math
+import os
 import random
 import re
 import zipfile
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 BBox = Tuple[float, float, float, float]  # normalized (x0, y0, x1, y1) in [0, 1]
 PAGE_W, PAGE_H = letter  # 612 x 792 pt (8.5 x 11 in)
+
+FONT_CANDIDATES = [
+    "KGPrimaryPenmanship.ttf",
+    "assets/KGPrimaryPenmanship.ttf",
+    "fonts/KGPrimaryPenmanship.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+]
 
 
 @dataclass
@@ -38,12 +47,22 @@ class DetectionResult:
     warnings: List[str] = field(default_factory=list)
 
 
+def _load_font(size: int) -> ImageFont.ImageFont:
+    for path in FONT_CANDIDATES:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size=size)
+            except OSError:
+                continue
+    return ImageFont.load_default()
+
+
 def _clamp_bbox(b: BBox) -> BBox:
     x0, y0, x1, y1 = b
-    x0 = max(0.0, min(1.0, x0))
-    y0 = max(0.0, min(1.0, y0))
-    x1 = max(x0 + 0.01, min(1.0, x1))
-    y1 = max(y0 + 0.01, min(1.0, y1))
+    x0 = max(0.0, min(1.0, float(x0)))
+    y0 = max(0.0, min(1.0, float(y0)))
+    x1 = max(min(1.0, x0 + 0.02), min(1.0, float(x1)))
+    y1 = max(min(1.0, y0 + 0.02), min(1.0, float(y1)))
     return (x0, y0, x1, y1)
 
 
@@ -55,8 +74,7 @@ def suppress_nested_boxes(boxes: List[BBox], containment_thresh: float = 0.72) -
         ax0, ay0, ax1, ay1 = _clamp_bbox(box)
         area_a = max(1e-9, (ax1 - ax0) * (ay1 - ay0))
         nested = False
-        for k in kept:
-            kx0, ky0, kx1, ky1 = k
+        for kx0, ky0, kx1, ky1 in kept:
             ix0, iy0 = max(ax0, kx0), max(ay0, ky0)
             ix1, iy1 = min(ax1, kx1), min(ay1, ky1)
             if ix1 > ix0 and iy1 > iy0:
@@ -71,11 +89,7 @@ def suppress_nested_boxes(boxes: List[BBox], containment_thresh: float = 0.72) -
 
 def sort_reading_order(boxes: List[BBox], row_tolerance: float = 0.06) -> List[BBox]:
     """เรียงการ์ดตามแถว (บนลงล่าง) แล้วซ้ายไปขวา"""
-    items = []
-    for b in boxes:
-        cy = (b[1] + b[3]) * 0.5
-        cx = (b[0] + b[2]) * 0.5
-        items.append((cy, cx, b))
+    items = [((b[1] + b[3]) * 0.5, (b[0] + b[2]) * 0.5, b) for b in boxes]
     items.sort(key=lambda t: t[0])
 
     rows: List[List[Tuple[float, float, BBox]]] = []
@@ -88,29 +102,26 @@ def sort_reading_order(boxes: List[BBox], row_tolerance: float = 0.06) -> List[B
     sorted_boxes: List[BBox] = []
     for row in rows:
         row.sort(key=lambda t: (t[1], t[2][0]))
-        sorted_boxes.extend([t[2] for t in row])
+        sorted_boxes.extend(t[2] for t in row)
     return sorted_boxes
 
 
 def _detect_card_boxes_cv(gray: Image.Image) -> List[BBox]:
-    """ตรวจจับกรอบการ์ดโจทย์ด้วย morphological projection โดยไม่พึ่ง OpenCV/Gemini"""
+    """ตรวจจับกรอบการ์ดโจทย์แบบ Card-first พร้อม fallback กริด 2x5"""
     w, h = gray.size
-    # มองหาแนวนอนของเส้นขอบการ์ด (ตัดส่วนหัวด้านบน 14% และท้าย 4%)
     top_cut = int(h * 0.14)
     bot_cut = int(h * 0.96)
     crop = gray.crop((int(w * 0.04), top_cut, int(w * 0.96), bot_cut))
     cw, ch = crop.size
 
-    # แปลงเป็นขาวดำเข้มเพื่อหาเส้นขอบ
     bw = crop.point(lambda p: 255 if p < 170 else 0)
     px = bw.load()
 
-    row_counts = []
-    for y in range(ch):
-        cnt = sum(1 for x in range(0, cw, 2) if px[x, y] > 0)
-        row_counts.append(cnt / max(1, cw // 2))
+    row_counts = [
+        sum(1 for x in range(0, cw, 2) if px[x, y] > 0) / max(1, cw // 2)
+        for y in range(ch)
+    ]
 
-    # รวมแถวที่มีเส้นขอบแนวนอนเป็น bands
     bands: List[Tuple[int, int]] = []
     in_band = False
     start = 0
@@ -125,35 +136,29 @@ def _detect_card_boxes_cv(gray: Image.Image) -> List[BBox]:
     if in_band and ch - start >= 6:
         bands.append((start, ch))
 
-    # สร้างกรอบการ์ดจากคู่เส้นบน-ล่าง (หรือ fallback เป็นกริด 2 คอลัมน์)
     raw_boxes: List[BBox] = []
     if len(bands) >= 4:
-        # จับคู่เส้นแนวนอนที่ห่างกันพอเหมาะ (ประมาณ 8% - 28% ของความสูงหน้า)
         y_lines = [((a + b) * 0.5 + top_cut) / h for a, b in bands]
-        # กรองเส้นที่ชิดกันเกินไป
         merged_lines: List[float] = []
         for yl in y_lines:
             if not merged_lines or yl - merged_lines[-1] > 0.04:
                 merged_lines.append(yl)
 
+        mid_x = int(w * 0.5)
         for i in range(len(merged_lines) - 1):
             y0, y1 = merged_lines[i], merged_lines[i + 1]
             if 0.07 <= (y1 - y0) <= 0.28:
-                # ตรวจว่ามีเส้นแบ่งกลางหน้า (คอลัมน์ซ้าย/ขวา) หรือไม่
-                mid_dark = sum(
-                    1
-                    for y in range(int(y0 * h) + 4, int(y1 * h) - 4, 3)
-                    if gray.getpixel((int(w * 0.5), y)) < 150
-                )
-                total_samples = max(1, (int(y1 * h) - int(y0 * h) - 8) // 3)
-                if mid_dark / total_samples > 0.45:
-                    raw_boxes.append(_clamp_bbox((0.05, y0, 0.495, y1)))
-                    raw_boxes.append(_clamp_bbox((0.505, y0, 0.95, y1)))
-                else:
-                    raw_boxes.append(_clamp_bbox((0.05, y0, 0.95, y1)))
+                ya, yb = int(y0 * h) + 4, int(y1 * h) - 4
+                if yb > ya:
+                    samples = list(range(ya, yb, 3))
+                    mid_dark = sum(1 for y in samples if gray.getpixel((mid_x, y)) < 150)
+                    if mid_dark / max(1, len(samples)) > 0.45:
+                        raw_boxes.append(_clamp_bbox((0.05, y0, 0.495, y1)))
+                        raw_boxes.append(_clamp_bbox((0.505, y0, 0.95, y1)))
+                    else:
+                        raw_boxes.append(_clamp_bbox((0.05, y0, 0.95, y1)))
 
     if len(raw_boxes) < 4:
-        # Fallback กริด 2x5 มาตรฐานสำหรับใบงาน Ten Frames
         cols = [0.05, 0.50]
         col_w = 0.44
         y_start = 0.19
@@ -169,13 +174,13 @@ def _detect_card_boxes_cv(gray: Image.Image) -> List[BBox]:
 
 
 def _estimate_dots_in_card(gray: Image.Image, card_bbox: BBox) -> int:
-    """นับจำนวนจุดทึบคร่าวๆ ในโซนภาพของการ์ด (จำกัดช่วง 0..10)"""
+    """นับจำนวนจุดทึบในโซนภาพของการ์ด (จำกัดช่วง 0..10)"""
     w, h = gray.size
     x0, y0, x1, y1 = card_bbox
-    vx0 = int((x0 + (x1 - x0) * 0.18) * w)
-    vx1 = int((x0 + (x1 - x0) * 0.82) * w)
-    vy0 = int((y0 + (y1 - y0) * 0.12) * h)
-    vy1 = int((y0 + (y1 - y0) * 0.62) * h)
+    vx0 = max(0, int((x0 + (x1 - x0) * 0.18) * w))
+    vx1 = min(w, int((x0 + (x1 - x0) * 0.82) * w))
+    vy0 = max(0, int((y0 + (y1 - y0) * 0.12) * h))
+    vy1 = min(h, int((y0 + (y1 - y0) * 0.62) * h))
     if vx1 <= vx0 or vy1 <= vy0:
         return 5
 
@@ -190,7 +195,6 @@ def _estimate_dots_in_card(gray: Image.Image, card_bbox: BBox) -> int:
         for x in range(1, pw - 1):
             idx = y * pw + x
             if px[x, y] and not visited[idx]:
-                # BFS ขนาดเล็กเฉพาะ blob ที่น่าจะเป็นจุด Ten Frame
                 stack = [(x, y)]
                 visited[idx] = 1
                 area = 0
@@ -199,10 +203,8 @@ def _estimate_dots_in_card(gray: Image.Image, card_bbox: BBox) -> int:
                 while stack:
                     cx, cy = stack.pop()
                     area += 1
-                    if cx < min_x: min_x = cx
-                    if cx > max_x: max_x = cx
-                    if cy < min_y: min_y = cy
-                    if cy > max_y: max_y = cy
+                    min_x, max_x = min(min_x, cx), max(max_x, cx)
+                    min_y, max_y = min(min_y, cy), max(max_y, cy)
                     if area > 4000:
                         break
                     for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
@@ -228,14 +230,14 @@ def analyze_worksheet_image(image_bytes: bytes, default_kind: str = "ten_frame_t
     card_boxes = _detect_card_boxes_cv(gray)
     cards: List[QuestionCard] = []
     warnings: List[str] = []
+    rng = random.Random(20261226)
 
     for idx, bbox in enumerate(card_boxes, start=1):
         x0, y0, x1, y1 = bbox
-        cw = x1 - x0
-        ch = y1 - y0
+        cw, ch = x1 - x0, y1 - y0
         visual_bbox = _clamp_bbox((x0 + cw * 0.16, y0 + ch * 0.10, x1 - cw * 0.16, y0 + ch * 0.64))
         dots = _estimate_dots_in_card(gray, bbox)
-        shown = max(0, min(10, dots + random.choice([-1, 0, 0, 1]))) if default_kind == "ten_frame_tf" else dots
+        shown = max(0, min(10, dots + rng.choice([-1, 0, 0, 1]))) if default_kind == "ten_frame_tf" else dots
         ans = "True" if dots == shown else "False"
 
         cards.append(
@@ -253,14 +255,14 @@ def analyze_worksheet_image(image_bytes: bytes, default_kind: str = "ten_frame_t
             )
         )
 
-    if len(cards) == 0:
+    if not cards:
         warnings.append("ไม่พบกรอบการ์ดโจทย์ในภาพ")
     return DetectionResult(page_size=img.size, cards=cards, warnings=warnings)
 
 
 def sanitize_render_text(text: str) -> str:
     """กันป้าย debug เช่น [picture_count · 16 parts] หรือ #13 pc หลุดเข้าใบงานจริง"""
-    cleaned = re.sub(r"\[[^\]]*parts[^\]]*\]", "", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\[[^\]]*parts[^\]]*\]", "", str(text), flags=re.IGNORECASE)
     cleaned = re.sub(r"#\d+\s*pc\b", "", cleaned, flags=re.IGNORECASE)
     return " ".join(cleaned.split()).strip()
 
@@ -269,8 +271,7 @@ def validate_cards_qa(cards: List[QuestionCard], expected_count: Optional[int] =
     """QA Gate ก่อนเรนเดอร์ PDF/ZIP"""
     issues: List[str] = []
     if not cards:
-        issues.append("ไม่มีการ์ดโจทย์ให้สร้าง")
-        return issues
+        return ["ไม่มีการ์ดโจทย์ให้สร้าง"]
     if expected_count and abs(len(cards) - expected_count) > 4:
         issues.append(f"จำนวนการ์ด ({len(cards)}) ต่างจากที่ตั้งไว้ ({expected_count}) มากเกินไป")
     seen_ids = set()
@@ -295,7 +296,6 @@ def draw_ten_frame_image(dots_count: int, width: int = 560, height: int = 210) -
     cell_w = grid_w / 5.0
     cell_h = grid_h / 2.0
 
-    # กรอบนอก
     draw.rectangle([pad_x, pad_y, pad_x + grid_w, pad_y + grid_h], outline="#1E293B", width=3)
     for c in range(1, 5):
         x = pad_x + c * cell_w
@@ -304,8 +304,7 @@ def draw_ten_frame_image(dots_count: int, width: int = 560, height: int = 210) -
 
     radius = int(min(cell_w, cell_h) * 0.28)
     for i in range(dots_count):
-        r = i // 5
-        c = i % 5
+        r, c = divmod(i, 5)
         cx = pad_x + (c + 0.5) * cell_w
         cy = pad_y + (r + 0.5) * cell_h
         draw.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill="#0F172A")
@@ -318,6 +317,8 @@ def render_overlay_debug_image(image_bytes: bytes, cards: List[QuestionCard]) ->
     base = ImageOps.exif_transpose(base).convert("RGB")
     w, h = base.size
     draw = ImageDraw.Draw(base)
+    font = _load_font(max(14, int(h * 0.015)))
+
     for c in cards:
         x0, y0, x1, y1 = [
             int(c.card_bbox[0] * w),
@@ -327,8 +328,10 @@ def render_overlay_debug_image(image_bytes: bytes, cards: List[QuestionCard]) ->
         ]
         draw.rectangle([x0, y0, x1, y1], outline="#DC2626", width=3)
         label = sanitize_render_text(c.debug_label or f"#{c.qid} {c.kind}")
-        draw.rectangle([x0, max(0, y0 - 22), x0 + max(90, len(label) * 9), y0], fill="#DC2626")
-        draw.text((x0 + 6, max(2, y0 - 20)), label, fill="#FFFFFF")
+        box_h = max(24, int(h * 0.022))
+        box_w = max(110, len(label) * 10)
+        draw.rectangle([x0, max(0, y0 - box_h), min(w, x0 + box_w), y0], fill="#DC2626")
+        draw.text((x0 + 6, max(2, y0 - box_h + 3)), label, fill="#FFFFFF", font=font)
     return base
 
 
@@ -350,11 +353,7 @@ def generate_regenerated_cards(
         prev_dots = dots
 
         is_true = rng.choice([True, False])
-        if is_true:
-            shown = dots
-        else:
-            alt = [n for n in range(min_dots, max_dots + 1) if n != dots]
-            shown = rng.choice(alt) if alt else dots
+        shown = dots if is_true else rng.choice([n for n in range(min_dots, max_dots + 1) if n != dots] or [dots])
 
         out.append(
             QuestionCard(
@@ -384,27 +383,34 @@ def render_clean_page_image(
     canvas_w: int = 1700,
     canvas_h: int = 2200,
 ) -> Image.Image:
-    """เรนเดอร์หน้าใบงาน US Letter (สัดส่วน 8.5x11) แบบสะอาด ไม่มีป้าย debug ซ้อนทับ"""
+    """เรนเดอร์หน้าใบงาน US Letter (8.5x11) แบบสะอาด ไม่มีป้าย debug ซ้อนทับ"""
     page = Image.new("RGB", (canvas_w, canvas_h), "#FFFFFF")
     draw = ImageDraw.Draw(page)
 
+    f_title = _load_font(62)
+    f_sub = _load_font(36)
+    f_meta = _load_font(32)
+    f_qid = _load_font(36)
+    f_foot = _load_font(34)
+    f_small = _load_font(28)
+
     margin_x = 90
-    top_y = 75
+    top_y = 70
 
-    # Header
     header_title = sanitize_render_text(f"{title} — Answer Key" if is_answer_key else title)
-    draw.text((margin_x, top_y), header_title, fill=accent_hex)
-    draw.line([(margin_x, top_y + 72), (canvas_w - margin_x, top_y + 72)], fill=accent_hex, width=5)
-    draw.text((margin_x, top_y + 92), sanitize_render_text(subtitle), fill="#1E293B")
+    draw.text((margin_x, top_y), header_title, fill=accent_hex, font=f_title)
+    draw.rounded_rectangle([canvas_w - 360, top_y + 4, canvas_w - margin_x, top_y + 72], radius=10, outline="#475569", width=3)
+    draw.text((canvas_w - 340, top_y + 18), "Score:      /10", fill="#0F172A", font=f_meta)
 
-    # Name / Date / Score
-    meta_y = top_y + 150
-    draw.text((margin_x, meta_y), "Name: _______________________", fill="#334155")
-    draw.text((canvas_w - 490, meta_y), "Date: _______________", fill="#334155")
+    draw.line([(margin_x, top_y + 88), (canvas_w - margin_x, top_y + 88)], fill=accent_hex, width=5)
+    draw.text((margin_x, top_y + 106), sanitize_render_text(subtitle), fill="#1E293B", font=f_sub)
 
-    # Grid 2 columns
-    grid_top = meta_y + 65
-    grid_bottom = canvas_h - 110
+    meta_y = top_y + 162
+    draw.text((margin_x, meta_y), "Name: ________________________", fill="#334155", font=f_meta)
+    draw.text((canvas_w - 530, meta_y), "Date: _______________", fill="#334155", font=f_meta)
+
+    grid_top = meta_y + 62
+    grid_bottom = canvas_h - 115
     cols = 2
     rows = max(1, math.ceil(len(cards) / cols))
     gap_x = 34
@@ -413,36 +419,32 @@ def render_clean_page_image(
     card_h = (grid_bottom - grid_top - gap_y * (rows - 1)) / rows
 
     for idx, c in enumerate(cards):
-        r = idx // cols
-        col = idx % cols
+        r, col = divmod(idx, cols)
         x0 = int(margin_x + col * (card_w + gap_x))
         y0 = int(grid_top + r * (card_h + gap_y))
         x1 = int(x0 + card_w)
         y1 = int(y0 + card_h)
 
-        draw.rounded_rectangle([x0, y0, x1, y1], radius=16, outline="#475569", width=3, fill="#FFFFFF")
-        draw.text((x0 + 20, y0 + 14), f"{c.qid}.", fill="#0F172A")
+        draw.rounded_rectangle([x0, y0, x1, y1], radius=18, outline="#475569", width=3, fill="#FFFFFF")
+        draw.text((x0 + 22, y0 + 14), f"{c.qid}.", fill="#0F172A", font=f_qid)
 
-        # Ten Frame (แยกชั้นชัดเจน ไม่ซ้อนตัวเลือก)
-        tf_w = int(card_w * 0.64)
-        tf_h = int(card_h * 0.56)
+        tf_w = max(280, int(card_w * 0.66))
+        tf_h = max(120, int(card_h * 0.54))
         tf_x = int(x0 + (card_w - tf_w) / 2)
-        tf_y = int(y0 + 46)
-        tf_img = draw_ten_frame_image(c.dots_count, width=max(240, tf_w), height=max(110, tf_h))
+        tf_y = int(y0 + 48)
+        tf_img = draw_ten_frame_image(c.dots_count, width=tf_w, height=tf_h)
         page.paste(tf_img, (tf_x, tf_y))
 
-        # Shown + True/False หรือ Answer Key
-        foot_y = tf_y + tf_h + 12
+        foot_y = tf_y + tf_h + 14
         if is_answer_key:
-            ans_txt = f"Answer: {c.answer} (Dots: {c.dots_count}, Shown: {c.shown_value})"
-            draw.text((x0 + 24, foot_y), sanitize_render_text(ans_txt), fill="#047857")
+            ans_txt = f"Answer: {c.answer}  (Dots: {c.dots_count}, Shown: {c.shown_value})"
+            draw.text((x0 + 24, foot_y), sanitize_render_text(ans_txt), fill="#047857", font=f_foot)
         else:
-            shown_txt = f"Shown: {c.shown_value}    [  ] True    [  ] False"
-            draw.text((x0 + 24, foot_y), sanitize_render_text(shown_txt), fill="#1E293B")
+            shown_txt = f"Shown: {c.shown_value}     [  ] True     [  ] False"
+            draw.text((x0 + 24, foot_y), sanitize_render_text(shown_txt), fill="#0F172A", font=f_foot)
 
-    # Footer
-    draw.text((margin_x, canvas_h - 68), sanitize_render_text(brand), fill="#64748B")
-    draw.text((canvas_w - 220, canvas_h - 68), f"Page {page_num}", fill="#64748B")
+    draw.text((margin_x, canvas_h - 72), sanitize_render_text(brand), fill="#64748B", font=f_small)
+    draw.text((canvas_w - 220, canvas_h - 72), f"Page {page_num}", fill="#64748B", font=f_small)
     return page
 
 
