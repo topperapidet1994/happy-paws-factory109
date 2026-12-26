@@ -17,6 +17,7 @@ from gemini_vision_analyzer import (
     _GEMINI_BASE,
     _clean_secret,
     _extract_json_object,
+    _prepare_jpeg_b64,
     _request_gemini,
     get_gemini_api_key,
 )
@@ -38,10 +39,22 @@ _FONT_PRESETS: Dict[str, List[str]] = {
     "sarabun": ["Sarabun-Bold.ttf", "DejaVuSans-Bold.ttf"],
 }
 
-_TOPIC_CATALOG: List[Dict[str, Any]] = [
-    {
-        "id": "mul_2x1",
-        "keywords": ("คูณ", "multiply", "multiplication", "x", "×"),
+_MODE_SPECS: Dict[str, Dict[str, Any]] = {
+    "counting_1_10": {
+        "keywords": ("นับ", "counting", "count 1", "1 to 10", "1-10"),
+        "title": "Counting 1 to 10",
+        "subtitle": "Directions: Count the dots in each box and write the number.",
+        "card_layout": "counting_grid",
+        "cols": 2,
+        "rows": 5,
+        "accent_hex": "#2E7D6B",
+        "min_a": 1,
+        "max_a": 10,
+        "min_b": 1,
+        "max_b": 10,
+    },
+    "mul_2x1": {
+        "keywords": ("คูณ 2 หลัก", "multiply", "multiplication", "x", "×"),
         "title": "Multiplication Practice",
         "subtitle": "Directions: Multiply vertically and write each answer.",
         "card_layout": "vertical_math",
@@ -53,8 +66,7 @@ _TOPIC_CATALOG: List[Dict[str, Any]] = [
         "min_b": 2,
         "max_b": 9,
     },
-    {
-        "id": "mul_table",
+    "mul_table": {
         "keywords": ("สูตรคูณ", "แม่", "times table", "table"),
         "title": "Times Tables Drill",
         "subtitle": "Directions: Multiply each pair and write the product.",
@@ -67,8 +79,7 @@ _TOPIC_CATALOG: List[Dict[str, Any]] = [
         "min_b": 2,
         "max_b": 12,
     },
-    {
-        "id": "add_2d",
+    "add_2d": {
         "keywords": ("บวก", "add", "addition", "+"),
         "title": "Addition Practice",
         "subtitle": "Directions: Add each pair of numbers carefully.",
@@ -81,8 +92,7 @@ _TOPIC_CATALOG: List[Dict[str, Any]] = [
         "min_b": 11,
         "max_b": 49,
     },
-    {
-        "id": "sub_2d",
+    "sub_2d": {
         "keywords": ("ลบ", "sub", "subtraction", "-"),
         "title": "Subtraction Practice",
         "subtitle": "Directions: Subtract and write each difference.",
@@ -95,8 +105,7 @@ _TOPIC_CATALOG: List[Dict[str, Any]] = [
         "min_b": 5,
         "max_b": 24,
     },
-    {
-        "id": "div_basic",
+    "div_basic": {
         "keywords": ("หาร", "divide", "division", "÷", "/"),
         "title": "Division Practice",
         "subtitle": "Directions: Divide and write each quotient.",
@@ -109,8 +118,7 @@ _TOPIC_CATALOG: List[Dict[str, Any]] = [
         "min_b": 2,
         "max_b": 10,
     },
-    {
-        "id": "compare_num",
+    "compare_num": {
         "keywords": ("เปรียบเทียบ", "มากกว่า", "น้อยกว่า", "compare", ">", "<"),
         "title": "Compare Numbers",
         "subtitle": "Directions: Compare both sides and write >, <, or =.",
@@ -123,9 +131,8 @@ _TOPIC_CATALOG: List[Dict[str, Any]] = [
         "min_b": 10,
         "max_b": 99,
     },
-    {
-        "id": "ten_frame_tf",
-        "keywords": ("ten frame", "สิบช่อง", "นับรูป", "count"),
+    "ten_frame_tf": {
+        "keywords": ("ten frame", "สิบช่อง", "true or false"),
         "title": "Ten Frame True or False",
         "subtitle": "Directions: Count the dots and circle True or False.",
         "card_layout": "ten_frame",
@@ -137,8 +144,7 @@ _TOPIC_CATALOG: List[Dict[str, Any]] = [
         "min_b": 1,
         "max_b": 10,
     },
-    {
-        "id": "clock_read",
+    "clock_read": {
         "keywords": ("นาฬิกา", "เวลา", "clock", "time"),
         "title": "Telling Time Clocks",
         "subtitle": "Directions: Read the hands on each clock and write the time.",
@@ -151,9 +157,10 @@ _TOPIC_CATALOG: List[Dict[str, Any]] = [
         "min_b": 0,
         "max_b": 55,
     },
-]
+}
 
 _PROMPT_TEMPLATES: Dict[str, str] = {
+    "นับ 1–10": "ใบงานนับจำนวน 1-10 ในกล่อง 10 ข้อ จัด 2x5 พร้อมเฉลย",
     "คูณ ป.2 (2 หลัก × 1 หลัก)": "แบบฝึกหัดการคูณ 2 หลัก คูณ 1 หลัก แนวตั้ง 20 ข้อ จัดตาราง 4x5 พร้อมเฉลย",
     "บวก ป.2 แนวตั้ง": "แบบฝึกหัดการบวก 2 หลัก แนวตั้ง 20 ข้อ พร้อมเฉลย",
     "ลบ ป.2 แนวตั้ง": "แบบฝึกหัดการลบ 2 หลัก แนวตั้ง 20 ข้อ พร้อมเฉลย",
@@ -171,7 +178,7 @@ class WorksheetDesignSpec:
     accent_hex: str = "#1E3A5F"
     frame_style: str = "double"           # double | dashed | rounded
     card_style: str = "rounded"           # rounded | dashed | sharp
-    card_layout: str = "vertical_math"    # vertical_math | horizontal_eq | compare_boxes | ten_frame | clock_face
+    card_layout: str = "vertical_math"    # vertical_math | horizontal_eq | compare_boxes | ten_frame | counting_grid | clock_face
     font_preset: str = "auto"
     cols: int = 4
     rows: int = 5
@@ -199,51 +206,36 @@ def _ensure_english_text(text: str, fallback: str) -> str:
     return cleaned
 
 
-def _match_topic_catalog(prompt_th: str) -> Dict[str, Any]:
+def _resolve_mode_from_prompt(prompt_th: str, fallback_mode: str = "mul_2x1") -> str:
     p = (prompt_th or "").lower()
-    for cfg in _TOPIC_CATALOG:
-        if any(k in p for k in cfg["keywords"]):
-            return cfg
-    return _TOPIC_CATALOG[0]
+    priority_order = [
+        "ten_frame_tf",
+        "clock_read",
+        "compare_num",
+        "div_basic",
+        "sub_2d",
+        "add_2d",
+        "mul_table",
+        "mul_2x1",
+        "counting_1_10",
+    ]
+    for mode_id in priority_order:
+        if any(k in p for k in _MODE_SPECS[mode_id]["keywords"]):
+            return mode_id
+    return fallback_mode if fallback_mode in _MODE_SPECS else "mul_2x1"
 
 
 def _align_spec_to_prompt(spec: WorksheetDesignSpec, prompt_th: str) -> WorksheetDesignSpec:
-    cfg = _match_topic_catalog(prompt_th)
-    mode = str(spec.math_mode or "").strip()
-    valid_modes = {c["id"] for c in _TOPIC_CATALOG}
-    if mode not in valid_modes:
-        mode = cfg["id"]
+    mode = _resolve_mode_from_prompt(prompt_th, fallback_mode=spec.math_mode)
+    cfg = _MODE_SPECS[mode]
 
-    matched_cfg = next((c for c in _TOPIC_CATALOG if c["id"] == mode), cfg)
-
-    # ถ้าผู้ใช้เปลี่ยนคำสั่งเรื่องใหม่ ให้ล็อกโหมด/หัวข้อ/คำสั่งตามเรื่องนั้นทันที
-    if cfg["id"] != mode and any(k in (prompt_th or "").lower() for k in cfg["keywords"]):
-        matched_cfg = cfg
-        mode = cfg["id"]
-
+    # ความจริงหลักมาจาก mode เดียวเสมอ: ชื่อเรื่อง คำสั่ง โครงการ์ด และโหมดโจทย์ตรงกัน 100%
     spec.math_mode = mode
-    spec.card_layout = matched_cfg["card_layout"]
-    spec.title = _ensure_english_text(spec.title, matched_cfg["title"])
-    spec.subtitle = _ensure_english_text(spec.subtitle, matched_cfg["subtitle"])
+    spec.card_layout = cfg["card_layout"]
+    spec.title = cfg["title"]
+    spec.subtitle = cfg["subtitle"]
 
-    # ตรวจคำสั่งย่อยให้เข้ากับโหมดเสมอ
-    sub_l = spec.subtitle.lower()
-    if mode == "clock_read" and ("clock" not in sub_l and "time" not in sub_l):
-        spec.subtitle = matched_cfg["subtitle"]
-    elif mode == "ten_frame_tf" and ("dot" not in sub_l and "frame" not in sub_l):
-        spec.subtitle = matched_cfg["subtitle"]
-    elif mode in ("mul_2x1", "mul_table") and ("multiply" not in sub_l and "product" not in sub_l):
-        spec.subtitle = matched_cfg["subtitle"]
-    elif mode == "add_2d" and "add" not in sub_l:
-        spec.subtitle = matched_cfg["subtitle"]
-    elif mode == "sub_2d" and "subtract" not in sub_l:
-        spec.subtitle = matched_cfg["subtitle"]
-    elif mode == "div_basic" and "divid" not in sub_l and "quotient" not in sub_l:
-        spec.subtitle = matched_cfg["subtitle"]
-    elif mode == "compare_num" and "compar" not in sub_l:
-        spec.subtitle = matched_cfg["subtitle"]
-
-    if mode == "ten_frame_tf":
+    if mode in ("counting_1_10", "ten_frame_tf"):
         spec.cols = max(2, min(3, spec.cols))
         spec.rows = max(3, min(5, spec.rows))
     elif mode == "clock_read":
@@ -310,7 +302,8 @@ def _hex_to_rgb(hex_str: str, fallback: Tuple[int, int, int] = (30, 58, 95)) -> 
 
 
 def _infer_local_spec(prompt_th: str) -> WorksheetDesignSpec:
-    cfg = _match_topic_catalog(prompt_th)
+    mode = _resolve_mode_from_prompt(prompt_th, fallback_mode="mul_2x1")
+    cfg = _MODE_SPECS[mode]
     spec = WorksheetDesignSpec(
         title=cfg["title"],
         subtitle=cfg["subtitle"],
@@ -318,7 +311,7 @@ def _infer_local_spec(prompt_th: str) -> WorksheetDesignSpec:
         card_layout=cfg["card_layout"],
         cols=cfg["cols"],
         rows=cfg["rows"],
-        math_mode=cfg["id"],
+        math_mode=mode,
         min_a=cfg["min_a"],
         max_a=cfg["max_a"],
         min_b=cfg["min_b"],
@@ -329,7 +322,6 @@ def _infer_local_spec(prompt_th: str) -> WorksheetDesignSpec:
 
 
 def _parse_gemini_code_patch(raw_text: str) -> Dict[str, Any]:
-    """ให้ Gemini คิดทั้งโครงเลย์เอาต์ (คอลัมน์/แถว/สไตล์/สี/หัวข้อ) ได้อิสระในรอบนั้น"""
     try:
         obj = _extract_json_object(raw_text)
         return obj if isinstance(obj, dict) else {}
@@ -353,7 +345,7 @@ def design_worksheet_blueprint_with_gemini(
         "ALL text fields (title, subtitle) MUST be English ONLY.\n"
         "Return ONLY JSON:\n"
         "{\n"
-        '  "math_mode": "mul_2x1 | mul_table | add_2d | sub_2d | div_basic | compare_num | ten_frame_tf | clock_read",\n'
+        '  "math_mode": "counting_1_10 | mul_2x1 | mul_table | add_2d | sub_2d | div_basic | compare_num | ten_frame_tf | clock_read",\n'
         '  "title": "English title",\n'
         '  "subtitle": "Directions: concise English instruction",\n'
         '  "accent_hex": "#1E3A5F",\n'
@@ -368,8 +360,6 @@ def design_worksheet_blueprint_with_gemini(
 
     parts: List[Dict[str, Any]] = [{"text": f"{system_prompt}\n\nUser request: {prompt_th}"}]
     if ref_image_bytes:
-        from gemini_vision_analyzer import _prepare_jpeg_b64
-
         b64_img, _ = _prepare_jpeg_b64(ref_image_bytes, max_side=1280)
         parts.append({"inline_data": {"mime_type": "image/jpeg", "data": b64_img}})
 
@@ -444,7 +434,12 @@ def _build_page_cards(spec: WorksheetDesignSpec, seed: int, page_num: int) -> Li
         text = ""
         ans = ""
 
-        if kind == "ten_frame_tf":
+        if kind == "counting_1_10":
+            cnt = rng.randint(1, 10)
+            dots = cnt
+            text = f"Count: {cnt}"
+            ans = str(cnt)
+        elif kind == "ten_frame_tf":
             has_tf = True
             dots = rng.randint(1, 10)
             is_true = rng.choice([True, False])
@@ -613,7 +608,6 @@ def _render_blueprint_page(
     banner_h = int(h * spec.header_ratio)
     draw.rounded_rectangle([pad_x, top_y, w - pad_x, top_y + banner_h], radius=16, fill=banner_bg, outline=accent, width=3)
 
-    # ป้ายเลขหน้ามุมขวาบน ไม่ให้เบียดหัวข้อที่อยู่กึ่งกลาง
     f_badge = _load_font(max(14, int(w * 0.013)), font_path)
     badge = f"{page_num}/{total_pages}"
     bw, bh = _text_size(draw, badge, f_badge)
@@ -622,7 +616,6 @@ def _render_blueprint_page(
     draw.rounded_rectangle([badge_x0, badge_y0, w - pad_x - 10, badge_y0 + bh + 10], radius=10, fill=accent)
     draw.text((badge_x0 + 8, badge_y0 + 4), badge, fill=(255, 255, 255), font=f_badge)
 
-    # หัวเรื่องตัวเด่น อยู่กึ่งกลางแบนเนอร์
     heading = f"{title_en} — Answer Key" if is_answer_key else title_en
     center_max_w = max(140, (w - pad_x * 2) - (bw * 2) - 64)
     f_title = _fit_font(draw, heading, font_path, max_w=center_max_w, max_h=int(banner_h * 0.68), start_size=int(w * 0.036))
@@ -631,7 +624,6 @@ def _render_blueprint_page(
     ty = top_y + (banner_h - th) // 2 - 2
     draw.text((tx, ty), heading, fill=accent if is_answer_key else (15, 28, 48), font=f_title)
 
-    # ขนาด Name / Score และ Directions เท่ากับขนาดตัวโจทย์
     body_size = max(18, int(w * 0.0185))
     f_body = _load_font(body_size, font_path)
 
@@ -674,7 +666,23 @@ def _render_blueprint_page(
 
         draw.text((x0 + 10, y0 + 7), f"{c.qid}.", fill=accent, font=f_qid)
 
-        if c.kind == "ten_frame_tf":
+        if c.kind == "counting_1_10":
+            n_dots = max(1, min(10, int(c.dots_count)))
+            dot_cols = 5
+            rad = max(10, min(int(cw_i * 0.065), int(ch_i * 0.14)))
+            spacing_x = rad * 2.7
+            spacing_y = rad * 2.7
+            start_x = x0 + (cw_i - (dot_cols - 1) * spacing_x) / 2
+            start_y = y0 + ch_i * 0.32
+            for k in range(n_dots):
+                rr, cc = divmod(k, dot_cols)
+                cx_d = start_x + cc * spacing_x
+                cy_d = start_y + rr * spacing_y
+                draw.ellipse([cx_d - rad, cy_d - rad, cx_d + rad, cy_d + rad], fill=accent)
+            f_ans = _fit_font(draw, "Answer: 10", font_path, max_w=cw_i - 24, max_h=int(ch_i * 0.22), start_size=int(ch_i * 0.16), min_size=14)
+            lbl = f"Answer: {c.answer}" if is_answer_key else "Answer: _____"
+            draw.text((x0 + 16, y1 - int(ch_i * 0.24)), lbl, fill=(185, 28, 28) if is_answer_key else (25, 32, 44), font=f_ans)
+        elif c.kind == "ten_frame_tf":
             tf_w = min(int(cw_i * 0.84), int(ch_i * 0.46) * 2)
             tf_h = min(int(ch_i * 0.42), int(cw_i * 0.36))
             tx0 = x0 + (cw_i - tf_w) // 2
@@ -731,7 +739,6 @@ def _render_blueprint_page(
             if is_answer_key and c.answer:
                 _draw_right_aligned(draw, c.answer, right_x, y_line + 5, f_ans, (185, 28, 28))
 
-    # ฟุตเตอร์แสดงเฉพาะชื่อร้าน ไม่แสดงขนาดกระดาษ
     brand_txt = _ensure_english_text(store_brand, "Happy Paws Learning")
     draw.text((pad_x, footer_y), brand_txt, fill=(105, 115, 130), font=f_qid)
     return img
