@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
+import http.client
 import io
 import json
 import os
@@ -9,6 +10,7 @@ import re
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 import urllib.error
 import urllib.request
+from urllib.parse import urlparse
 
 from PIL import Image, ImageOps
 import requests
@@ -31,10 +33,22 @@ MODEL_CANDIDATES = [
     "gemini-helium",
 ]
 
+_GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+
 
 def _clean_secret(val: str) -> str:
     s = str(val or "").strip().strip('"').strip("'")
     return re.sub(r"\s+", "", s)
+
+
+def _normalize_gemini_url(url: str) -> str:
+    s = str(url or "").strip()
+    md_match = re.match(r"^\[([^\]]+)\]\(([^)]+)\)$", s)
+    if md_match:
+        s = md_match.group(2).strip()
+    if s.startswith("[https://"):
+        s = s[1:].split("]", 1)[0]
+    return s
 
 
 def get_gemini_api_key(override_key: str = "") -> str:
@@ -127,6 +141,32 @@ def _extract_json_object(raw_text: str) -> Dict[str, Any]:
     return json.loads(text)
 
 
+def _https_client_request(
+    method: str,
+    url: str,
+    headers: Dict[str, str],
+    body_bytes: Optional[bytes],
+    timeout: int = 45,
+) -> Tuple[int, str]:
+    parsed = urlparse(url)
+    host = parsed.hostname or "generativelanguage.googleapis.com"
+    port = parsed.port or 443
+    path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+
+    req_headers = dict(headers)
+    req_headers.setdefault("Host", host)
+    req_headers.setdefault("Connection", "close")
+
+    conn = http.client.HTTPSConnection(host, port=port, timeout=timeout)
+    try:
+        conn.request(method, path, body=body_bytes, headers=req_headers)
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8", errors="replace")
+        return int(resp.status), raw
+    finally:
+        conn.close()
+
+
 def _request_gemini(
     method: str,
     url: str,
@@ -134,36 +174,42 @@ def _request_gemini(
     payload: Optional[Dict[str, Any]] = None,
     timeout: int = 45,
 ) -> Tuple[int, str]:
+    clean_url = _normalize_gemini_url(url)
     body_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
-    last_err: Optional[Exception] = None
+    errs: List[str] = []
 
     with _isolated_no_proxy_env():
         session = requests.Session()
         session.trust_env = False
         session.proxies = {}
         try:
-            resp = session.request(method, url, headers=headers, data=body_bytes, timeout=timeout)
+            resp = session.request(method, clean_url, headers=headers, data=body_bytes, timeout=timeout)
             return resp.status_code, resp.text
         except Exception as exc:
-            last_err = exc
+            errs.append(f"requests: {exc}")
         finally:
             session.close()
 
-        # Fallback ตรงผ่าน stdlib opener ที่ล้าง proxy ออกแล้ว
         try:
             opener = _build_no_proxy_opener()
-            req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+            req = urllib.request.Request(clean_url, data=body_bytes, headers=headers, method=method)
             with opener.open(req, timeout=timeout) as r:
                 status = int(getattr(r, "status", 200) or 200)
                 return status, r.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             return int(e.code), e.read().decode("utf-8", errors="replace")
         except Exception as exc2:
-            raise RuntimeError(f"{last_err} | urllib: {exc2}") from exc2
+            errs.append(f"urllib: {exc2}")
+
+        try:
+            return _https_client_request(method, clean_url, headers=headers, body_bytes=body_bytes, timeout=timeout)
+        except Exception as exc3:
+            errs.append(f"https.client: {exc3}")
+            raise RuntimeError(" | ".join(errs)) from exc3
 
 
 def _discover_available_models(api_key: str) -> List[str]:
-    url = "[https://generativelanguage.googleapis.com/v1beta/models](https://generativelanguage.googleapis.com/v1beta/models)"
+    url = _GEMINI_BASE
     headers = {"x-goog-api-key": api_key}
     try:
         status_code, raw_json = _request_gemini("GET", url, headers=headers, timeout=15)
@@ -231,7 +277,7 @@ def analyze_with_gemini(
     }
 
     for model_name in models:
-        url = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model_name}:generateContent"
+        url = f"{_GEMINI_BASE}/{model_name}:generateContent"
         payload = {
             "contents": [
                 {
