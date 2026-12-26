@@ -7,3 +7,9 @@ pillow
 numpy
 pydantic
 requests
+streamlit>=1.38.0
+pandas>=2.0.0
+pillow>=10.4.0
+weasyprint>=62.0
+pymupdf>=1.24.0
+reportlab>=4.2.0
