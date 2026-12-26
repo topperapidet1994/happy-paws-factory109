@@ -31,15 +31,6 @@ MODEL_CANDIDATES = [
     "gemini-helium",
 ]
 
-_PROXY_ENV_KEYS = (
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "all_proxy",
-)
-
 
 def _clean_secret(val: str) -> str:
     s = str(val or "").strip().strip('"').strip("'")
@@ -61,16 +52,42 @@ def get_gemini_api_key(override_key: str = "") -> str:
     return ""
 
 
+def _sanitize_proxies(proxies: Dict[str, str]) -> Dict[str, str]:
+    clean: Dict[str, str] = {}
+    for k, v in (proxies or {}).items():
+        ks = str(k or "").strip()
+        vs = str(v or "").strip()
+        if not ks or not vs:
+            continue
+        if ks.startswith("[") or vs.startswith("["):
+            continue
+        if "://" not in vs:
+            continue
+        clean[ks] = vs
+    return clean
+
+
+def _build_no_proxy_opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPSHandler(context=None),
+    )
+
+
 @contextmanager
 def _isolated_no_proxy_env() -> Iterator[None]:
-    saved_env = {k: os.environ.get(k) for k in _PROXY_ENV_KEYS}
+    proxy_keys = [k for k in list(os.environ.keys()) if "proxy" in k.lower()]
+    saved_env = {k: os.environ.get(k) for k in proxy_keys}
     orig_getproxies = urllib.request.getproxies
+    orig_opener = urllib.request._opener
     try:
-        for k in _PROXY_ENV_KEYS:
+        for k in proxy_keys:
             os.environ.pop(k, None)
         urllib.request.getproxies = lambda: {}  # type: ignore[assignment]
+        urllib.request.install_opener(_build_no_proxy_opener())
         yield
     finally:
+        urllib.request._opener = orig_opener
         urllib.request.getproxies = orig_getproxies  # type: ignore[assignment]
         for k, v in saved_env.items():
             if v is None:
@@ -118,6 +135,7 @@ def _request_gemini(
     timeout: int = 45,
 ) -> Tuple[int, str]:
     body_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+    last_err: Optional[Exception] = None
 
     with _isolated_no_proxy_env():
         session = requests.Session()
@@ -126,17 +144,22 @@ def _request_gemini(
         try:
             resp = session.request(method, url, headers=headers, data=body_bytes, timeout=timeout)
             return resp.status_code, resp.text
-        except Exception:
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
-            try:
-                with opener.open(req, timeout=timeout) as r:
-                    status = int(getattr(r, "status", 200) or 200)
-                    return status, r.read().decode("utf-8", errors="replace")
-            except urllib.error.HTTPError as e:
-                return int(e.code), e.read().decode("utf-8", errors="replace")
+        except Exception as exc:
+            last_err = exc
         finally:
             session.close()
+
+        # Fallback ตรงผ่าน stdlib opener ที่ล้าง proxy ออกแล้ว
+        try:
+            opener = _build_no_proxy_opener()
+            req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+            with opener.open(req, timeout=timeout) as r:
+                status = int(getattr(r, "status", 200) or 200)
+                return status, r.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            return int(e.code), e.read().decode("utf-8", errors="replace")
+        except Exception as exc2:
+            raise RuntimeError(f"{last_err} | urllib: {exc2}") from exc2
 
 
 def _discover_available_models(api_key: str) -> List[str]:
