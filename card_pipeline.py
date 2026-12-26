@@ -33,7 +33,7 @@ FONT_CANDIDATES = [
 class QuestionCard:
     qid: int
     card_bbox: BBox
-    kind: str = "auto_card"  # "ten_frame_tf" | "clock_read" | "picture_count" | "fraction_bar" | "compare_boxes" | "math_card"
+    kind: str = "auto_card"
     visual_bbox: Optional[BBox] = None
     dots_count: int = 0
     shown_value: int = 0
@@ -111,35 +111,10 @@ def sort_reading_order(boxes: List[BBox], row_tolerance: float = 0.055) -> List[
     return ordered
 
 
-def _find_segments_1d(profile: np.ndarray, thresh: float, min_len: int, gap_merge: int = 4) -> List[Tuple[int, int]]:
-    mask = profile >= thresh
-    segs: List[Tuple[int, int]] = []
-    start: Optional[int] = None
-    for i, val in enumerate(mask):
-        if val and start is None:
-            start = i
-        elif not val and start is not None:
-            if i - start >= min_len:
-                segs.append((start, i))
-            start = None
-    if start is not None and len(mask) - start >= min_len:
-        segs.append((start, len(mask)))
-
-    merged: List[Tuple[int, int]] = []
-    for s, e in segs:
-        if merged and s - merged[-1][1] <= gap_merge:
-            merged[-1] = (merged[-1][0], e)
-        else:
-            merged.append((s, e))
-    return merged
-
-
 def _detect_cards_from_image(gray_np: np.ndarray) -> Tuple[List[BBox], str]:
-    """ตรวจจับโซนการ์ดจริงจากเส้นแบ่ง/ช่องว่าง โดยไม่ล็อกจำนวนแถวหรือคอลัมน์"""
     h, w = gray_np.shape
     dark = (gray_np < 185).astype(np.float32)
 
-    # หาขอบเขตโซนโจทย์ (ตัดหัวกระดาษด้านบนและฟุตเตอร์ล่างแบบยืดหยุ่น)
     row_density = dark[:, int(w * 0.06) : int(w * 0.94)].mean(axis=1)
     y_min = int(h * 0.10)
     y_max = int(h * 0.97)
@@ -148,7 +123,6 @@ def _detect_cards_from_image(gray_np: np.ndarray) -> Tuple[List[BBox], str]:
             y_min = y
             break
 
-    # หาช่องว่างแนวนอน (row gutters)
     body_rows = row_density[y_min:y_max]
     gutter_y = np.where(body_rows < 0.012)[0] + y_min
     row_bands: List[Tuple[int, int]] = []
@@ -158,7 +132,6 @@ def _detect_cards_from_image(gray_np: np.ndarray) -> Tuple[List[BBox], str]:
         for sp in splits:
             g_centers.append(int(gutter_y[sp + 1]))
         g_centers.append(y_max)
-        # รวมจุดตัดที่ใกล้กันเกินไป
         clean_y = [y_min]
         for yc in g_centers:
             if yc - clean_y[-1] >= max(45, int(h * 0.065)):
@@ -168,15 +141,19 @@ def _detect_cards_from_image(gray_np: np.ndarray) -> Tuple[List[BBox], str]:
                 row_bands.append((clean_y[i], clean_y[i + 1]))
 
     if not row_bands:
-        row_bands = [(y_min + int(i * (y_max - y_min) / 5), y_min + int((i + 1) * (y_max - y_min) / 5)) for i in range(5)]
+        row_bands = [
+            (
+                y_min + int(i * (y_max - y_min) / 5),
+                y_min + int((i + 1) * (y_max - y_min) / 5),
+            )
+            for i in range(5)
+        ]
 
-    # ตรวจว่าแต่ละแถวแบ่งเป็นกี่คอลัมน์จากช่องว่างแนวตั้ง
     boxes: List[BBox] = []
     col_counts: List[int] = []
     for r0, r1 in row_bands:
         band_dark = dark[r0:r1, int(w * 0.04) : int(w * 0.96)]
         col_density = band_dark.mean(axis=0)
-        # หาช่องว่างแนวตั้งตรงกลางหน้า (42% - 58%)
         mid_start = int(col_density.size * 0.40)
         mid_end = int(col_density.size * 0.60)
         mid_gap = float(col_density[mid_start:mid_end].min()) if mid_end > mid_start else 1.0
@@ -193,12 +170,11 @@ def _detect_cards_from_image(gray_np: np.ndarray) -> Tuple[List[BBox], str]:
     deduped = suppress_nested_boxes(boxes, containment_thresh=0.68)
     ordered = sort_reading_order(deduped)
     dominant_cols = max(set(col_counts), key=col_counts.count) if col_counts else 1
-    layout_desc = f"{len(row_bands)} rows × {dominant_cols} col(s)"
+    layout_desc = f"{len(row_bands)} rows x {dominant_cols} col(s)"
     return ordered, layout_desc
 
 
 def _connected_components_stats(bw: np.ndarray) -> List[Tuple[int, int, int, int, int]]:
-    """คืนค่า (area, x0, y0, x1, y1) ขององค์ประกอบที่เชื่อมต่อกันบนภาพขาวดำ"""
     h, w = bw.shape
     visited = np.zeros((h, w), dtype=bool)
     comps: List[Tuple[int, int, int, int, int]] = []
@@ -234,7 +210,6 @@ def _connected_components_stats(bw: np.ndarray) -> List[Tuple[int, int, int, int
 
 
 def _classify_and_read_card(gray_np: np.ndarray, bbox: BBox, qid: int) -> QuestionCard:
-    """จำแนกชนิดการ์ดและสกัดค่าจริงจากเนื้อหาภายในกรอบ"""
     h, w = gray_np.shape
     x0, y0, x1, y1 = bbox
     px0, py0 = int(x0 * w), int(y0 * h)
@@ -243,11 +218,9 @@ def _classify_and_read_card(gray_np: np.ndarray, bbox: BBox, qid: int) -> Questi
     ph, pw = patch.shape
     dark = patch < 155
 
-    # ตรวจเส้นตารางแนวนอน/แนวตั้ง (เช่น Ten Frame หรือ Fraction Bar)
     h_lines = int((dark.mean(axis=1) > 0.55).sum())
     v_lines = int((dark.mean(axis=0) > 0.55).sum())
 
-    # ตรวจรูปทรงกลมคล้ายหน้าปัดนาฬิกา
     circle_score = 0.0
     if min(ph, pw) >= 36:
         cy, cx = ph // 2, pw // 2
@@ -257,54 +230,32 @@ def _classify_and_read_card(gray_np: np.ndarray, bbox: BBox, qid: int) -> Questi
         ring_x = np.clip((cx + radius * np.cos(angles)).astype(int), 0, pw - 1)
         circle_score = float(dark[ring_y, ring_x].mean())
 
-    # ตรวจพื้นที่แรเงาเข้ม (Fraction bar)
     shaded_ratio = float((patch < 90).mean())
-
     comps = _connected_components_stats(dark[: int(ph * 0.78), :])
     blob_count = len([c for c in comps if 20 <= c[0] <= 4500])
 
-    # ตรวจว่ามีแถบตัวเลือกด้านล่างหรือไม่
     bottom_dark = float(dark[int(ph * 0.74) :, :].mean())
     has_tf = bottom_dark > 0.045 and (pw / max(1, ph)) > 1.3
 
     if circle_score > 0.62 and h_lines <= 3:
-        kind = "clock_read"
-        conf = round(min(0.95, circle_score), 2)
-        summary = "Clock face detected"
-        dots = 0
-        shown = 0
-        ans = "Read clock"
+        kind, conf, summary, dots, shown, ans = "clock_read", round(min(0.95, circle_score), 2), "Clock face detected", 0, 0, "Read clock"
     elif h_lines >= 3 and v_lines >= 4:
-        kind = "ten_frame_tf" if has_tf else "ten_frame"
         dots = max(0, min(10, blob_count // 2 if blob_count > 10 else blob_count))
-        shown = dots
-        conf = 0.86
-        summary = f"Grid/Ten-frame (~{dots} marks)"
-        ans = "True" if has_tf else str(dots)
+        kind = "ten_frame_tf" if has_tf else "ten_frame"
+        conf, summary, shown, ans = 0.86, f"Grid/Ten-frame (~{dots} marks)", dots, ("True" if has_tf else str(dots))
     elif h_lines >= 2 and shaded_ratio > 0.14 and v_lines <= 2:
-        kind = "fraction_bar"
         pct = int(round(shaded_ratio * 100))
         dots = max(1, min(10, round(shaded_ratio * 10)))
-        shown = dots
-        conf = 0.78
-        summary = f"Bar/fraction (~{pct}% shaded)"
-        ans = f"{pct}%"
+        kind, conf, summary, shown, ans = "fraction_bar", 0.78, f"Bar/fraction (~{pct}% shaded)", dots, f"{pct}%"
     elif blob_count >= 2:
-        kind = "picture_count"
         dots = min(20, blob_count)
-        shown = dots
-        conf = 0.75
-        summary = f"Visual group (~{dots} items)"
-        ans = str(dots)
+        kind, conf, summary, shown, ans = "picture_count", 0.75, f"Visual group (~{dots} items)", dots, str(dots)
     else:
-        kind = "math_card"
-        dots = 0
-        shown = 0
-        conf = 0.68
-        summary = "Text/equation card"
-        ans = "Check"
+        kind, conf, summary, dots, shown, ans = "math_card", 0.68, "Text/equation card", 0, 0, "Check"
 
-    visual_bbox = _clamp_bbox((x0 + (x1 - x0) * 0.06, y0 + (y1 - y0) * 0.08, x1 - (x1 - x0) * 0.06, y0 + (y1 - y0) * 0.72))
+    visual_bbox = _clamp_bbox(
+        (x0 + (x1 - x0) * 0.06, y0 + (y1 - y0) * 0.08, x1 - (x1 - x0) * 0.06, y0 + (y1 - y0) * 0.72)
+    )
     return QuestionCard(
         qid=qid,
         card_bbox=bbox,
@@ -322,13 +273,11 @@ def _classify_and_read_card(gray_np: np.ndarray, bbox: BBox, qid: int) -> Questi
 
 
 def analyze_worksheet_image(image_bytes: bytes, default_kind: str = "auto") -> DetectionResult:
-    """วิเคราะห์ใบงานจริงแบบไม่ล็อกหัวข้อล่วงหน้า"""
     img = Image.open(io.BytesIO(image_bytes))
     img = ImageOps.exif_transpose(img).convert("RGB")
     gray_np = np.asarray(img.convert("L"), dtype=np.uint8)
     h, w = gray_np.shape
 
-    # อ่านโซนหัวกระดาษคร่าวๆ เพื่อตั้งชื่อเริ่มต้น (ไม่บังคับ)
     header_dark = float((gray_np[: int(h * 0.12), :] < 160).mean())
     detected_title = "Detected Worksheet" if header_dark > 0.02 else "Worksheet"
 
@@ -337,9 +286,9 @@ def analyze_worksheet_image(image_bytes: bytes, default_kind: str = "auto") -> D
 
     warnings: List[str] = []
     if not cards:
-        warnings.append("ไม่พบกรอบการ์ดโจทย์ในภาพ ลองเพิ่มความคมชัดหรือครอบขอบกระดาษ")
+        warnings.append("ไม่พบกรอบการ์ดโจทย์ในภาพ")
     elif len(cards) < 4:
-        warnings.append(f"ตรวจพบการ์ดเพียง {len(cards)} ช่อง — ตรวจสอบในแท็บ Card Inspector ได้")
+        warnings.append(f"ตรวจพบการ์ดเพียง {len(cards)} ช่อง — ตรวจสอบใน Card Inspector ได้")
 
     return DetectionResult(
         page_size=(w, h),
@@ -487,7 +436,12 @@ def render_clean_page_image(
 
     header_title = sanitize_render_text(f"{title} — Answer Key" if is_answer_key else title)
     draw.text((margin_x, top_y), header_title, fill=accent_hex, font=f_title)
-    draw.rounded_rectangle([canvas_w - 360, top_y + 4, canvas_w - margin_x, top_y + 72], radius=10, outline="#475569", width=3)
+    draw.rounded_rectangle(
+        [canvas_w - 360, top_y + 4, canvas_w - margin_x, top_y + 72],
+        radius=10,
+        outline="#475569",
+        width=3,
+    )
     draw.text((canvas_w - 340, top_y + 18), f"Score:      /{max(1, len(cards))}", fill="#0F172A", font=f_meta)
 
     draw.line([(margin_x, top_y + 88), (canvas_w - margin_x, top_y + 88)], fill=accent_hex, width=5)
