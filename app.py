@@ -4,7 +4,7 @@ Happy Paws Learning — Worksheet Factory (Full Production Version)
 (Single-Page Lock + Zero Overlap + In-Box Answer Keys + Fonts + Cached Preview + Full TPT ZIP
  + Topic-Scoped Kid-Sized Same-Group Custom Visuals + Topic Pacing & Sub-format Planner
  + Clock Draw Hands Mode & 5-Minute Intervals + Compact 1-Screen Control Panel
- + Plug-in Vision Clone & GitHub Assets Studio)
+ + Plug-in AI Worksheet Studio)
 """
 import base64
 from functools import lru_cache
@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw, ImageFont
 import streamlit as st
 from weasyprint import HTML
 
+from clone_studio_page import render_clone_studio_page
 from curriculum_us_v6 import (
     BORDER_STYLES,
     FONT_OPTIONS,
@@ -33,7 +34,6 @@ from fonts_setup import build_font_face_css
 from models import LayoutConfig, MetaConfig, ProblemItem, ThemeConfig, WorksheetContext
 from pack_exporter import build_tpt_pack_zip
 from qa_verifier import verify_v6_pages
-from clone_studio_page import render_clone_studio_page
 
 try:
     import pymupdf as _pdfmod
@@ -71,14 +71,21 @@ def _uploaded_images_to_uris(uploaded_files: Any, max_side: int = 512) -> List[s
             w, h = img.size
             if max(w, h) > max_side:
                 scale = max_side / float(max(w, h))
-                img = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+                img = img.resize(
+                    (max(1, int(w * scale)), max(1, int(h * scale))),
+                    Image.Resampling.LANCZOS,
+                )
             buf = io.BytesIO()
             img.save(buf, format="PNG", optimize=True)
             b64 = base64.b64encode(buf.getvalue()).decode("ascii")
             uris.append(f"data:image/png;base64,{b64}")
         except Exception:
             ext = (f.name.rsplit(".", 1)[-1] if "." in f.name else "png").lower()
-            mime = "image/jpeg" if ext in ("jpg", "jpeg") else ("image/webp" if ext == "webp" else "image/png")
+            mime = (
+                "image/jpeg"
+                if ext in ("jpg", "jpeg")
+                else ("image/webp" if ext == "webp" else "image/png")
+            )
             b64 = base64.b64encode(raw).decode("ascii")
             uris.append(f"data:{mime};base64,{b64}")
     return uris
@@ -114,7 +121,10 @@ def _custom_picture_group_html(
         f"</td>"
         for _ in range(n)
     ]
-    rows = ["<tr>" + "".join(cells[i : i + eff_cols]) + "</tr>" for i in range(0, len(cells), eff_cols)]
+    rows = [
+        "<tr>" + "".join(cells[i : i + eff_cols]) + "</tr>"
+        for i in range(0, len(cells), eff_cols)
+    ]
     return f"<table style='margin:0 auto;border-collapse:collapse;'>{''.join(rows)}</table>"
 
 
@@ -141,7 +151,11 @@ def _allocate_topic_pages(
             )
             for i in range(rem):
                 scaled[order_idx[i % len(scaled)]] += 1
-            return [(ordered_topics[i], scaled[i]) for i in range(len(ordered_topics)) if scaled[i] > 0]
+            return [
+                (ordered_topics[i], scaled[i])
+                for i in range(len(ordered_topics))
+                if scaled[i] > 0
+            ]
 
     n = len(ordered_topics)
     base = total // n
@@ -165,7 +179,9 @@ def _generate_planned_pages(
         if count <= 0:
             continue
         topic_sfs = [sf for sf in subformats if sf in allowed_subformats(topic)] or allowed_subformats(topic)
-        chunk = generate_pages_v6(grade, [topic], topic_sfs, int(count), int(seed) + idx * 97)
+        chunk = generate_pages_v6(
+            grade, [topic], topic_sfs, int(count), int(seed) + idx * 97
+        )
         combined.extend(chunk)
 
     for p_idx, page in enumerate(combined, start=1):
@@ -256,7 +272,9 @@ def _split_title_two_lines(topic: str, max_chars_per_line: int = 28) -> List[str
 
 
 def _format_title_html(topic: str, grade: str) -> Tuple[str, int]:
-    lines = _split_title_two_lines(topic, max_chars_per_line=28 if grade == "K" else 32)
+    lines = _split_title_two_lines(
+        topic, max_chars_per_line=28 if grade == "K" else 32
+    )
     longest = max(len(x) for x in lines)
     base_pt = 20 if grade == "K" else 18
     if len(lines) == 2:
@@ -281,7 +299,9 @@ def _load_clock_font(size: int) -> ImageFont.ImageFont:
 
 
 @lru_cache(maxsize=1024)
-def _clock_png_data_uri(hour: int, minute: int, ink_hex: str, draw_hands: bool = True) -> str:
+def _clock_png_data_uri(
+    hour: int, minute: int, ink_hex: str, draw_hands: bool = True
+) -> str:
     h_norm = int(hour) % 12
     h_disp = 12 if h_norm == 0 else h_norm
     m_norm = int(minute) % 60
@@ -292,17 +312,31 @@ def _clock_png_data_uri(hour: int, minute: int, ink_hex: str, draw_hands: bool =
     draw = ImageDraw.Draw(img)
 
     hx = ink_hex.lstrip("#")
-    rgb = tuple(int(hx[i : i + 2], 16) for i in (0, 2, 4)) if len(hx) == 6 else (0, 0, 0)
+    rgb = (
+        tuple(int(hx[i : i + 2], 16) for i in (0, 2, 4))
+        if len(hx) == 6
+        else (0, 0, 0)
+    )
     stroke = (*rgb, 255)
 
-    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255, 255), outline=stroke, width=8)
+    draw.ellipse(
+        (cx - r, cy - r, cx + r, cy + r),
+        fill=(255, 255, 255, 255),
+        outline=stroke,
+        width=8,
+    )
     for m in range(60):
         ang = math.radians(m * 6 - 90)
         r_out = r - 4
         r_in = r - (26 if m % 5 == 0 else 13)
         w_tick = 6 if m % 5 == 0 else 3
         draw.line(
-            (cx + r_in * math.cos(ang), cy + r_in * math.sin(ang), cx + r_out * math.cos(ang), cy + r_out * math.sin(ang)),
+            (
+                cx + r_in * math.cos(ang),
+                cy + r_in * math.sin(ang),
+                cx + r_out * math.cos(ang),
+                cy + r_out * math.sin(ang),
+            ),
             fill=stroke,
             width=w_tick,
         )
@@ -319,10 +353,18 @@ def _clock_png_data_uri(hour: int, minute: int, ink_hex: str, draw_hands: bool =
 
     if draw_hands:
         h_ang = math.radians(h_disp * 30 + m_norm * 0.5 - 90)
-        draw.line((cx, cy, cx + 62 * math.cos(h_ang), cy + 62 * math.sin(h_ang)), fill=stroke, width=13)
+        draw.line(
+            (cx, cy, cx + 62 * math.cos(h_ang), cy + 62 * math.sin(h_ang)),
+            fill=stroke,
+            width=13,
+        )
 
         m_ang = math.radians(m_norm * 6 - 90)
-        draw.line((cx, cy, cx + 92 * math.cos(m_ang), cy + 92 * math.sin(m_ang)), fill=stroke, width=7)
+        draw.line(
+            (cx, cy, cx + 92 * math.cos(m_ang), cy + 92 * math.sin(m_ang)),
+            fill=stroke,
+            width=7,
+        )
 
     draw.ellipse((cx - 12, cy - 12, cx + 12, cy + 12), fill=stroke)
 
@@ -339,7 +381,12 @@ def _clock_img_html(
     size: int = 122,
     draw_hands: bool = True,
 ) -> str:
-    uri = _clock_png_data_uri(hour, minute, color if color.startswith("#") else "#000000", draw_hands=draw_hands)
+    uri = _clock_png_data_uri(
+        hour,
+        minute,
+        color if color.startswith("#") else "#000000",
+        draw_hands=draw_hands,
+    )
     return (
         f"<img src='{uri}' width='{size}' height='{size}' "
         f"style='display:block;margin:0 auto;width:{size}px;height:{size}px;max-width:{size}px;object-fit:contain;' alt='clock'/>"
@@ -380,7 +427,9 @@ def _single_icon_svg(icon: str, color: str, size: int = 36) -> str:
     )
 
 
-def _picture_group_html(icon: str, count: int, color: str, cols: int = 5, size: int = 42) -> str:
+def _picture_group_html(
+    icon: str, count: int, color: str, cols: int = 5, size: int = 42
+) -> str:
     n = max(0, min(int(count), 12))
     if n >= 10:
         eff_cols, eff_size = max(cols, 5), min(size, 32)
@@ -389,8 +438,14 @@ def _picture_group_html(icon: str, count: int, color: str, cols: int = 5, size: 
     else:
         eff_cols, eff_size = min(cols, max(1, n)), size
 
-    cells = [f"<td style='padding:2px 3px;text-align:center;'>{_single_icon_svg(icon, color, eff_size)}</td>" for _ in range(n)]
-    rows = ["<tr>" + "".join(cells[i : i + eff_cols]) + "</tr>" for i in range(0, len(cells), eff_cols)]
+    cells = [
+        f"<td style='padding:2px 3px;text-align:center;'>{_single_icon_svg(icon, color, eff_size)}</td>"
+        for _ in range(n)
+    ]
+    rows = [
+        "<tr>" + "".join(cells[i : i + eff_cols]) + "</tr>"
+        for i in range(0, len(cells), eff_cols)
+    ]
     return f"<table style='margin:0 auto;border-collapse:collapse;'>{''.join(rows)}</table>"
 
 
@@ -401,11 +456,17 @@ def _ten_frame_svg(count: int, color: str, w: int = 195, h: int = 72) -> str:
         f"<rect x='1' y='1' width='{w-2}' height='{h-2}' fill='#ffffff' stroke='{color}' stroke-width='1.8'/>",
     ]
     for c in range(1, 5):
-        parts.append(f"<line x1='{c*cw:.1f}' y1='0' x2='{c*cw:.1f}' y2='{h}' stroke='{color}' stroke-width='1.3'/>")
-    parts.append(f"<line x1='0' y1='{ch:.1f}' x2='{w}' y2='{ch:.1f}' stroke='{color}' stroke-width='1.3'/>")
+        parts.append(
+            f"<line x1='{c*cw:.1f}' y1='0' x2='{c*cw:.1f}' y2='{h}' stroke='{color}' stroke-width='1.3'/>"
+        )
+    parts.append(
+        f"<line x1='0' y1='{ch:.1f}' x2='{w}' y2='{ch:.1f}' stroke='{color}' stroke-width='1.3'/>"
+    )
     r_dot = min(cw, ch) * 0.28
     for idx in range(min(count, 10)):
-        parts.append(f"<circle cx='{(idx%5+0.5)*cw:.1f}' cy='{(idx//5+0.5)*ch:.1f}' r='{r_dot:.1f}' fill='{color}'/>")
+        parts.append(
+            f"<circle cx='{(idx%5+0.5)*cw:.1f}' cy='{(idx//5+0.5)*ch:.1f}' r='{r_dot:.1f}' fill='{color}'/>"
+        )
     parts.append("</svg>")
     return "".join(parts)
 
@@ -413,15 +474,21 @@ def _ten_frame_svg(count: int, color: str, w: int = 195, h: int = 72) -> str:
 def _fraction_svg(den: int, shaded: int, color: str) -> str:
     w, h = 210, 34
     cw = w / max(1, den)
-    parts = [f"<svg width='{w}' height='{h}' viewBox='0 0 {w} {h}' style='display:block;margin:4px auto;'>"]
+    parts = [
+        f"<svg width='{w}' height='{h}' viewBox='0 0 {w} {h}' style='display:block;margin:4px auto;'>"
+    ]
     for i in range(den):
         fill = color if i < shaded else "#ffffff"
-        parts.append(f"<rect x='{i*cw:.1f}' y='1' width='{cw:.1f}' height='{h-2}' fill='{fill}' stroke='{color}' stroke-width='1.6'/>")
+        parts.append(
+            f"<rect x='{i*cw:.1f}' y='1' width='{cw:.1f}' height='{h-2}' fill='{fill}' stroke='{color}' stroke-width='1.6'/>"
+        )
     parts.append("</svg>")
     return "".join(parts)
 
 
-def _number_line_svg(max_nl: int, color: str, start_v: int = 0, end_v: Optional[int] = None) -> str:
+def _number_line_svg(
+    max_nl: int, color: str, start_v: int = 0, end_v: Optional[int] = None
+) -> str:
     w, h = 290, 56
     left_x, right_x = 14, w - 14
     span = right_x - left_x
@@ -432,19 +499,34 @@ def _number_line_svg(max_nl: int, color: str, start_v: int = 0, end_v: Optional[
     ]
     for k in range(max_nl + 1):
         x = left_x + (k * span / max(1, max_nl))
-        parts.append(f"<line x1='{x:.1f}' y1='{base_y-5}' x2='{x:.1f}' y2='{base_y+5}' stroke='{color}' stroke-width='1.3'/>")
+        parts.append(
+            f"<line x1='{x:.1f}' y1='{base_y-5}' x2='{x:.1f}' y2='{base_y+5}' stroke='{color}' stroke-width='1.3'/>"
+        )
         if max_nl <= 10 or k % 2 == 0:
-            parts.append(f"<text x='{x:.1f}' y='{base_y+16}' text-anchor='middle' font-size='9' font-weight='700' fill='{color}'>{k}</text>")
-    if end_v is not None and 0 <= start_v <= max_nl and 0 <= end_v <= max_nl and start_v != end_v:
+            parts.append(
+                f"<text x='{x:.1f}' y='{base_y+16}' text-anchor='middle' font-size='9' font-weight='700' fill='{color}'>{k}</text>"
+            )
+    if (
+        end_v is not None
+        and 0 <= start_v <= max_nl
+        and 0 <= end_v <= max_nl
+        and start_v != end_v
+    ):
         x1 = left_x + (start_v * span / max(1, max_nl))
         x2 = left_x + (end_v * span / max(1, max_nl))
         mid_x = (x1 + x2) / 2.0
         arc_h = max(14.0, min(28.0, abs(x2 - x1) * 0.35 + 10.0))
         ctrl_y = base_y - arc_h
-        parts.append(f"<circle cx='{x1:.1f}' cy='{base_y}' r='3.2' fill='{color}'/>")
-        parts.append(f"<path d='M {x1:.1f} {base_y-2} Q {mid_x:.1f} {ctrl_y:.1f} {x2:.1f} {base_y-2}' fill='none' stroke='{color}' stroke-width='1.8' stroke-dasharray='4,2'/>")
+        parts.append(
+            f"<circle cx='{x1:.1f}' cy='{base_y}' r='3.2' fill='{color}'/>"
+        )
+        parts.append(
+            f"<path d='M {x1:.1f} {base_y-2} Q {mid_x:.1f} {ctrl_y:.1f} {x2:.1f} {base_y-2}' fill='none' stroke='{color}' stroke-width='1.8' stroke-dasharray='4,2'/>"
+        )
         dir_sign = 1.0 if x2 > x1 else -1.0
-        parts.append(f"<polygon points='{x2:.1f},{base_y-1} {x2-5*dir_sign:.1f},{base_y-8} {x2-1*dir_sign:.1f},{base_y-10}' fill='{color}'/>")
+        parts.append(
+            f"<polygon points='{x2:.1f},{base_y-1} {x2-5*dir_sign:.1f},{base_y-8} {x2-1*dir_sign:.1f},{base_y-10}' fill='{color}'/>"
+        )
     parts.append("</svg>")
     return "".join(parts)
 
@@ -470,7 +552,9 @@ def _opts_html(
             if is_hit
             else ""
         )
-        parts.append(f"<span class='opt-box' style='{style}'><strong>{letter})</strong> {val}</span>")
+        parts.append(
+            f"<span class='opt-box' style='{style}'><strong>{letter})</strong> {val}</span>"
+        )
     return "<div class='bottom-row'>" + "".join(parts) + "</div>"
 
 
@@ -503,8 +587,16 @@ def _tf_html(ans_val: str = "", ans_color: str = "#b91c1c") -> str:
     norm = ans_val.strip().lower()
     t_mark = "✓" if norm == "true" else " "
     f_mark = "✓" if norm == "false" else " "
-    t_style = f"border:2.2px solid {ans_color};background:#fff5f5;color:{ans_color};font-weight:800;" if norm == "true" else ""
-    f_style = f"border:2.2px solid {ans_color};background:#fff5f5;color:{ans_color};font-weight:800;" if norm == "false" else ""
+    t_style = (
+        f"border:2.2px solid {ans_color};background:#fff5f5;color:{ans_color};font-weight:800;"
+        if norm == "true"
+        else ""
+    )
+    f_style = (
+        f"border:2.2px solid {ans_color};background:#fff5f5;color:{ans_color};font-weight:800;"
+        if norm == "false"
+        else ""
+    )
     return (
         "<div class='bottom-row'>"
         f"<span class='tf-box' style='{t_style}'>[{t_mark}] True</span>"
@@ -560,7 +652,9 @@ def _attach_periods_and_answers(
     for idx, p in enumerate(pages):
         topic = str(p.get("topic", ""))
         is_time_g1 = grade == "1" and ("time" in topic.lower() or "clock" in topic.lower())
-        is_five_min_topic = ("5" in topic.lower() or "five" in topic.lower()) or (clock_mode == "5-Minute Intervals")
+        is_five_min_topic = ("5" in topic.lower() or "five" in topic.lower()) or (
+            clock_mode == "5-Minute Intervals"
+        )
 
         stage = None
         if clock_mode == "Hour (:00)":
@@ -576,7 +670,11 @@ def _attach_periods_and_answers(
                 stage = "half"
             else:
                 stage = "mixed"
-            label = {"hour": "Hour Review", "half": "Half Hour Review", "mixed": "Mixed Review"}[stage]
+            label = {
+                "hour": "Hour Review",
+                "half": "Half Hour Review",
+                "mixed": "Mixed Review",
+            }[stage]
             if label not in topic:
                 p["topic"] = f"{topic} ({label})"
 
@@ -623,12 +721,19 @@ def _attach_periods_and_answers(
                     else:
                         alt_m = 30 if m_val == 0 else 0
                         alt_h = 12 if h_disp == 1 else h_disp - 1
-                        pool = [f"{alt_h}:{m_val:02d}", f"{h_disp}:{alt_m:02d}", f"{((h_disp % 12) + 1)}:{m_val:02d}"]
+                        pool = [
+                            f"{alt_h}:{m_val:02d}",
+                            f"{h_disp}:{alt_m:02d}",
+                            f"{((h_disp % 12) + 1)}:{m_val:02d}",
+                        ]
 
                     distractors = [x for x in dict.fromkeys(pool) if x != correct][:2]
                     choices = [correct] + distractors
                     rng.shuffle(choices)
-                    pr["options"] = [{"letter": let, "val": val} for let, val in zip(["A", "B", "C"], choices)]
+                    pr["options"] = [
+                        {"letter": let, "val": val}
+                        for let, val in zip(["A", "B", "C"], choices)
+                    ]
                     pr["answer"] = correct
                 elif kind == "clock_tf":
                     is_true = bool(pr.get("is_true", rng.choice([True, False])))
@@ -684,7 +789,9 @@ def _build_worksheet_html(
     primary = "#000000" if ink_saver_bw else "#1e3a8a"
     muted = "#000000" if ink_saver_bw else "#475569"
     ans_color = "#b91c1c"
-    font_css = build_font_face_css(fonts_dir="assets/fonts", include_google_fallback=not ink_saver_bw)
+    font_css = build_font_face_css(
+        fonts_dir="assets/fonts", include_google_fallback=not ink_saver_bw
+    )
     custom_uris = custom_visual_uris or []
 
     sheets: List[str] = []
@@ -693,8 +800,12 @@ def _build_worksheet_html(
         rows = max(1, (len(probs) + 1) // 2)
         grid_h = 775
         row_h = int((grid_h - (rows - 1) * 7) / rows)
-        dir_text = _short_directions(p["topic"], [str(x.get("kind", "")) for x in probs])
-        use_custom_visuals = bool(custom_uris) and _topic_uses_visuals(str(p.get("topic", "")))
+        dir_text = _short_directions(
+            p["topic"], [str(x.get("kind", "")) for x in probs]
+        )
+        use_custom_visuals = bool(custom_uris) and _topic_uses_visuals(
+            str(p.get("topic", ""))
+        )
 
         tr_rows: List[str] = []
         for i in range(0, len(probs), 2):
@@ -710,7 +821,7 @@ def _build_worksheet_html(
 
                 if "clock_hour" in item:
                     per = item.get("period", "AM")
-                    is_draw = (kind == "clock_draw")
+                    is_draw = kind == "clock_draw"
                     img_color = ans_color if (is_draw and answer_mode) else primary
                     img_html = _clock_img_html(
                         int(item["clock_hour"]),
@@ -720,19 +831,34 @@ def _build_worksheet_html(
                         draw_hands=(not is_draw) or answer_mode,
                     )
                     if is_draw:
-                        target_t = f"{int(item['clock_hour'])}:{int(item['clock_minute']):02d}"
+                        target_t = (
+                            f"{int(item['clock_hour'])}:{int(item['clock_minute']):02d}"
+                        )
                         right_html = (
                             f"<div class='q-main'>Draw Hands</div>"
                             f"<div class='bottom-row' style='font-size:14pt;font-weight:800;'>"
                             f"{target_t} <span class='ampm-tag'>{per}</span></div>"
                         )
                     elif kind == "clock_mcq":
-                        right_html = f"<div class='q-main'>Choose Time</div>{_opts_html(item.get('options', []), ans, ans_color)}"
+                        right_html = (
+                            f"<div class='q-main'>Choose Time</div>"
+                            f"{_opts_html(item.get('options', []), ans, ans_color)}"
+                        )
                     elif kind == "clock_tf":
-                        shown = item.get("shown_time", f"{item['clock_hour']}:{item['clock_minute']:02d}")
-                        right_html = f"<div class='q-main'>Shown: {shown} {per}</div>{_tf_html(ans, ans_color)}"
+                        shown = item.get(
+                            "shown_time",
+                            f"{item['clock_hour']}:{item['clock_minute']:02d}",
+                        )
+                        right_html = (
+                            f"<div class='q-main'>Shown: {shown} {per}</div>"
+                            f"{_tf_html(ans, ans_color)}"
+                        )
                     else:
-                        ans_time = ans.replace(" AM", "").replace(" PM", "").strip() if ans else ""
+                        ans_time = (
+                            ans.replace(" AM", "").replace(" PM", "").strip()
+                            if ans
+                            else ""
+                        )
                         right_html = (
                             f"<div class='q-main'>Write Time</div>"
                             f"<div class='bottom-row'>{_box_html(primary, '86px', '28px', ans_time, ans_color)} "
@@ -747,34 +873,81 @@ def _build_worksheet_html(
                 elif kind == "picture_count":
                     cnt = int(item.get("count", 0))
                     grp = (
-                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=44, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        _custom_picture_group_html(
+                            custom_uris,
+                            cnt,
+                            cols=5,
+                            size=44,
+                            ink_saver_bw=ink_saver_bw,
+                            seed_offset=i,
+                        )
                         if use_custom_visuals
-                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=42)
+                        else _picture_group_html(
+                            item.get("icon", "apple"), cnt, primary, cols=5, size=42
+                        )
                     )
-                    body = f"{grp}<div class='bottom-row'>Count: {_box_html(primary, '60px', '28px', ans, ans_color)}</div>"
+                    body = (
+                        f"{grp}<div class='bottom-row'>Count: "
+                        f"{_box_html(primary, '60px', '28px', ans, ans_color)}</div>"
+                    )
                 elif kind == "picture_count_mcq":
                     cnt = int(item.get("count", 0))
                     grp = (
-                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=38, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        _custom_picture_group_html(
+                            custom_uris,
+                            cnt,
+                            cols=5,
+                            size=38,
+                            ink_saver_bw=ink_saver_bw,
+                            seed_offset=i,
+                        )
                         if use_custom_visuals
-                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=36)
+                        else _picture_group_html(
+                            item.get("icon", "apple"), cnt, primary, cols=5, size=36
+                        )
                     )
                     body = f"{grp}{_opts_html(item.get('options', []), ans, ans_color)}"
                 elif kind == "picture_count_tf":
                     cnt = int(item.get("count", 0))
                     grp = (
-                        _custom_picture_group_html(custom_uris, cnt, cols=5, size=38, ink_saver_bw=ink_saver_bw, seed_offset=i)
+                        _custom_picture_group_html(
+                            custom_uris,
+                            cnt,
+                            cols=5,
+                            size=38,
+                            ink_saver_bw=ink_saver_bw,
+                            seed_offset=i,
+                        )
                         if use_custom_visuals
-                        else _picture_group_html(item.get("icon", "apple"), cnt, primary, cols=5, size=36)
+                        else _picture_group_html(
+                            item.get("icon", "apple"), cnt, primary, cols=5, size=36
+                        )
                     )
-                    body = f"{grp}<div class='q-sub'>Shown: {item.get('shown', 0)}</div>{_tf_html(ans, ans_color)}"
+                    body = (
+                        f"{grp}<div class='q-sub'>Shown: {item.get('shown', 0)}</div>"
+                        f"{_tf_html(ans, ans_color)}"
+                    )
                 elif kind == "picture_compare":
                     lc = int(item.get("left_count", 0))
                     rc = int(item.get("right_count", 0))
                     if use_custom_visuals:
                         grp_idx = i * 2
-                        l_grp = _custom_picture_group_html(custom_uris, lc, cols=3, size=34, ink_saver_bw=ink_saver_bw, seed_offset=grp_idx)
-                        r_grp = _custom_picture_group_html(custom_uris, rc, cols=3, size=34, ink_saver_bw=ink_saver_bw, seed_offset=grp_idx)
+                        l_grp = _custom_picture_group_html(
+                            custom_uris,
+                            lc,
+                            cols=3,
+                            size=34,
+                            ink_saver_bw=ink_saver_bw,
+                            seed_offset=grp_idx,
+                        )
+                        r_grp = _custom_picture_group_html(
+                            custom_uris,
+                            rc,
+                            cols=3,
+                            size=34,
+                            ink_saver_bw=ink_saver_bw,
+                            seed_offset=grp_idx,
+                        )
                     else:
                         icon = item.get("icon", "star")
                         l_grp = _picture_group_html(icon, lc, primary, cols=3, size=32)
@@ -793,8 +966,22 @@ def _build_worksheet_html(
                     use_custom_math = use_custom_visuals and op == "+"
                     if use_custom_math:
                         grp_idx = i * 2
-                        l_grp = _custom_picture_group_html(custom_uris, lc, cols=3, size=30, ink_saver_bw=ink_saver_bw, seed_offset=grp_idx)
-                        r_grp = _custom_picture_group_html(custom_uris, rc, cols=3, size=30, ink_saver_bw=ink_saver_bw, seed_offset=grp_idx + 1)
+                        l_grp = _custom_picture_group_html(
+                            custom_uris,
+                            lc,
+                            cols=3,
+                            size=30,
+                            ink_saver_bw=ink_saver_bw,
+                            seed_offset=grp_idx,
+                        )
+                        r_grp = _custom_picture_group_html(
+                            custom_uris,
+                            rc,
+                            cols=3,
+                            size=30,
+                            ink_saver_bw=ink_saver_bw,
+                            seed_offset=grp_idx + 1,
+                        )
                     else:
                         icon = item.get("icon", "apple")
                         l_grp = _picture_group_html(icon, lc, primary, cols=3, size=28)
@@ -821,15 +1008,21 @@ def _build_worksheet_html(
                         f"{_tf_html(ans, ans_color)}"
                     )
                 elif kind == "pattern_mcq":
-                    seq_html = "".join(_single_icon_svg(ic, primary, 28) for ic in item.get("seq", []))
+                    seq_html = "".join(
+                        _single_icon_svg(ic, primary, 28) for ic in item.get("seq", [])
+                    )
                     ans_ic = str(item.get("answer_icon", ans)) if answer_mode else ""
                     body = (
                         f"<div class='cmp-row'>{seq_html} {_box_html(primary, '38px', '30px', '', ans_color)}</div>"
                         f"{_icon_opts_html(item.get('options', []), ans_ic, primary, ans_color)}"
                     )
                 elif kind == "pattern_tf":
-                    seq_html = "".join(_single_icon_svg(ic, primary, 28) for ic in item.get("seq", []))
-                    shown_svg = _single_icon_svg(str(item.get("shown_icon", "circle")), primary, 28)
+                    seq_html = "".join(
+                        _single_icon_svg(ic, primary, 28) for ic in item.get("seq", [])
+                    )
+                    shown_svg = _single_icon_svg(
+                        str(item.get("shown_icon", "circle")), primary, 28
+                    )
                     body = (
                         f"<div class='cmp-row'>{seq_html}</div>"
                         f"<div class='q-sub' style='display:flex;align-items:center;justify-content:center;gap:6px;'>"
@@ -838,33 +1031,76 @@ def _build_worksheet_html(
                     )
                 elif kind == "skip_count":
                     seq_txt = ", ".join(str(x) for x in item.get("seq", []))
-                    body = f"<div class='q-main'>{seq_txt}, {_box_html(primary, '58px', '28px', ans, ans_color)}</div>"
+                    body = (
+                        f"<div class='q-main'>{seq_txt}, "
+                        f"{_box_html(primary, '58px', '28px', ans, ans_color)}</div>"
+                    )
                 elif kind == "place_value":
-                    body = f"<div class='q-word'>{item.get('prompt', '')}</div><div class='bottom-row'>Tens: {_box_html(primary, '54px', '28px', ans, ans_color)}</div>"
+                    body = (
+                        f"<div class='q-word'>{item.get('prompt', '')}</div>"
+                        f"<div class='bottom-row'>Tens: {_box_html(primary, '54px', '28px', ans, ans_color)}</div>"
+                    )
                 elif kind in ("missing_eq", "order_ops"):
-                    body = f"<div class='q-main'>{item.get('expr', '')}</div><div class='bottom-row'>Ans: {_box_html(primary, '62px', '28px', ans, ans_color)}</div>"
+                    body = (
+                        f"<div class='q-main'>{item.get('expr', '')}</div>"
+                        f"<div class='bottom-row'>Ans: {_box_html(primary, '62px', '28px', ans, ans_color)}</div>"
+                    )
                 elif kind in ("rounding", "geo_measure"):
-                    body = f"<div class='q-word'>{item.get('prompt', '')}</div><div class='bottom-row'>{_box_html(primary, '68px', '28px', ans, ans_color)}</div>"
+                    body = (
+                        f"<div class='q-word'>{item.get('prompt', '')}</div>"
+                        f"<div class='bottom-row'>{_box_html(primary, '68px', '28px', ans, ans_color)}</div>"
+                    )
                 elif kind == "ten_frame":
-                    body = f"{_ten_frame_svg(item['count'], primary)}<div class='bottom-row'>Count: {_box_html(primary, '60px', '28px', ans, ans_color)}</div>"
+                    body = (
+                        f"{_ten_frame_svg(item['count'], primary)}"
+                        f"<div class='bottom-row'>Count: {_box_html(primary, '60px', '28px', ans, ans_color)}</div>"
+                    )
                 elif kind == "ten_frame_mcq":
-                    body = f"{_ten_frame_svg(item['count'], primary, 185, 62)}{_opts_html(item['options'], ans, ans_color)}"
+                    body = (
+                        f"{_ten_frame_svg(item['count'], primary, 185, 62)}"
+                        f"{_opts_html(item['options'], ans, ans_color)}"
+                    )
                 elif kind == "ten_frame_tf":
-                    body = f"{_ten_frame_svg(item['count'], primary, 185, 62)}<div class='q-sub'>Shown: {item['shown']}</div>{_tf_html(ans, ans_color)}"
+                    body = (
+                        f"{_ten_frame_svg(item['count'], primary, 185, 62)}"
+                        f"<div class='q-sub'>Shown: {item['shown']}</div>"
+                        f"{_tf_html(ans, ans_color)}"
+                    )
                 elif kind == "fraction":
-                    body = f"{_fraction_svg(item['den'], item['shaded'], primary)}<div class='bottom-row'>Fraction: {_box_html(primary, '64px', '28px', ans, ans_color)}</div>"
+                    body = (
+                        f"{_fraction_svg(item['den'], item['shaded'], primary)}"
+                        f"<div class='bottom-row'>Fraction: {_box_html(primary, '64px', '28px', ans, ans_color)}</div>"
+                    )
                 elif kind == "fraction_mcq":
-                    body = f"{_fraction_svg(item['den'], item['shaded'], primary)}{_opts_html(item['options'], ans, ans_color)}"
+                    body = (
+                        f"{_fraction_svg(item['den'], item['shaded'], primary)}"
+                        f"{_opts_html(item['options'], ans, ans_color)}"
+                    )
                 elif kind == "fraction_tf":
-                    body = f"{_fraction_svg(item['den'], item['shaded'], primary)}<div class='q-sub'>Shown: {item['shown']}</div>{_tf_html(ans, ans_color)}"
+                    body = (
+                        f"{_fraction_svg(item['den'], item['shaded'], primary)}"
+                        f"<div class='q-sub'>Shown: {item['shown']}</div>"
+                        f"{_tf_html(ans, ans_color)}"
+                    )
                 elif kind == "number_line":
                     start_v, end_v = _parse_nl_jump(item)
-                    svg_nl = _number_line_svg(int(item["max_nl"]), primary, start_v=start_v, end_v=end_v)
-                    body = f"<div class='q-main'>{item['expr']} = {_box_html(primary, '56px', '28px', ans, ans_color)}</div>{svg_nl}"
+                    svg_nl = _number_line_svg(
+                        int(item["max_nl"]), primary, start_v=start_v, end_v=end_v
+                    )
+                    body = (
+                        f"<div class='q-main'>{item['expr']} = "
+                        f"{_box_html(primary, '56px', '28px', ans, ans_color)}</div>{svg_nl}"
+                    )
                 elif kind == "mcq":
-                    body = f"<div class='q-main'>{item['question']}</div>{_opts_html(item['options'], ans, ans_color)}"
+                    body = (
+                        f"<div class='q-main'>{item['question']}</div>"
+                        f"{_opts_html(item['options'], ans, ans_color)}"
+                    )
                 elif kind == "tf":
-                    body = f"<div class='q-main'>{item['question']}</div>{_tf_html(ans, ans_color)}"
+                    body = (
+                        f"<div class='q-main'>{item['question']}</div>"
+                        f"{_tf_html(ans, ans_color)}"
+                    )
                 elif kind == "cmp":
                     body = (
                         f"<div class='cmp-row'><span>{item['left']}</span> "
@@ -872,15 +1108,52 @@ def _build_worksheet_html(
                         f"<span>{item['right']}</span></div>"
                     )
                 elif kind == "word":
-                    body = f"<div class='q-word'>{item['question']}</div><div class='bottom-row'>Answer: {_box_html(primary, '66px', '28px', ans, ans_color)}</div>"
+                    body = (
+                        f"<div class='q-word'>{item['question']}</div>"
+                        f"<div class='bottom-row'>Answer: {_box_html(primary, '66px', '28px', ans, ans_color)}</div>"
+                    )
                 else:
-                    left = _box_html(primary, "56px", "28px", ans if item.get("left") == "box" else "", ans_color) if item.get("left") == "box" else item.get("left", "")
-                    right = _box_html(primary, "56px", "28px", ans if item.get("right") == "box" else "", ans_color) if item.get("right") == "box" else item.get("right", "")
-                    eq = _box_html(primary, "56px", "28px", ans if item.get("eq") == "box" else "", ans_color) if item.get("eq") == "box" else item.get("eq", "")
+                    left = (
+                        _box_html(
+                            primary,
+                            "56px",
+                            "28px",
+                            ans if item.get("left") == "box" else "",
+                            ans_color,
+                        )
+                        if item.get("left") == "box"
+                        else item.get("left", "")
+                    )
+                    right = (
+                        _box_html(
+                            primary,
+                            "56px",
+                            "28px",
+                            ans if item.get("right") == "box" else "",
+                            ans_color,
+                        )
+                        if item.get("right") == "box"
+                        else item.get("right", "")
+                    )
+                    eq = (
+                        _box_html(
+                            primary,
+                            "56px",
+                            "28px",
+                            ans if item.get("eq") == "box" else "",
+                            ans_color,
+                        )
+                        if item.get("eq") == "box"
+                        else item.get("eq", "")
+                    )
                     op = "" if item.get("op") == "box" else item.get("op", "+")
                     body = f"<div class='cmp-row'>{left} {op} {right} = {eq}</div>"
 
-                q_pt = max(18, int(p["question_pt"])) if p["grade"] == "K" else int(p["question_pt"])
+                q_pt = (
+                    max(18, int(p["question_pt"]))
+                    if p["grade"] == "K"
+                    else int(p["question_pt"])
+                )
                 tds.append(
                     f"<td class='cell' style='height:{row_h}px;'>"
                     f"<table class='card-layout'><tr>"
@@ -892,7 +1165,11 @@ def _build_worksheet_html(
             tr_rows.append(f"<tr>{''.join(tds)}</tr>")
 
         title_html, t_pt = _format_title_html(str(p["topic"]), str(p["grade"]))
-        dir_pt = max(14, int(p["question_pt"]) - 3) if p["grade"] == "K" else max(12, int(p["question_pt"]) - 2)
+        dir_pt = (
+            max(14, int(p["question_pt"]) - 3)
+            if p["grade"] == "K"
+            else max(12, int(p["question_pt"]) - 2)
+        )
         mode_badge = " · ANSWER KEY" if answer_mode else ""
         hdr_border = ans_color if answer_mode else primary
         sheets.append(
@@ -957,12 +1234,22 @@ def _build_worksheet_html(
 </style></head><body>{''.join(sheets)}</body></html>"""
 
 
-def _build_tpt_cover_png(grade: str, title: str, pages_count: int, store_name: str = "Happy Paws Learning", size: int = 1200) -> bytes:
+def _build_tpt_cover_png(
+    grade: str,
+    title: str,
+    pages_count: int,
+    store_name: str = "Happy Paws Learning",
+    size: int = 1200,
+) -> bytes:
     img = Image.new("RGB", (size, size), (255, 255, 255))
     draw = ImageDraw.Draw(img)
     pad = 48
     draw.rectangle((pad, pad, size - pad, size - pad), outline=(0, 0, 0), width=8)
-    draw.rectangle((pad + 18, pad + 18, size - pad - 18, size - pad - 18), outline=(0, 0, 0), width=3)
+    draw.rectangle(
+        (pad + 18, pad + 18, size - pad - 18, size - pad - 18),
+        outline=(0, 0, 0),
+        width=3,
+    )
 
     f_badge = _load_clock_font(34)
     f_title = _load_clock_font(62)
@@ -981,7 +1268,12 @@ def _build_tpt_cover_png(grade: str, title: str, pages_count: int, store_name: s
     c_img = Image.open(io.BytesIO(raw_clock)).convert("RGB").resize((360, 360))
     img.paste(c_img, ((size - 360) // 2, 545))
 
-    draw.text((110, 960), f"{pages_count} Worksheets + {pages_count} Answer Keys", fill=(0, 0, 0), font=f_sub)
+    draw.text(
+        (110, 960),
+        f"{pages_count} Worksheets + {pages_count} Answer Keys",
+        fill=(0, 0, 0),
+        font=f_sub,
+    )
     draw.text((110, 1025), store_name, fill=(0, 0, 0), font=f_sub)
 
     buf = io.BytesIO()
@@ -1064,11 +1356,18 @@ def _cached_preview_png(
     return imgs[0] if imgs else b""
 
 
-def _page_to_context(page: Dict[str, Any], store_name: str, font_family: str, ink_saver_bw: bool) -> WorksheetContext:
+def _page_to_context(
+    page: Dict[str, Any], store_name: str, font_family: str, ink_saver_bw: bool
+) -> WorksheetContext:
     probs = [
         ProblemItem(
             number=int(pr.get("num", idx + 1)),
-            question=str(pr.get("question") or pr.get("expr") or pr.get("prompt") or pr.get("kind", "")),
+            question=str(
+                pr.get("question")
+                or pr.get("expr")
+                or pr.get("prompt")
+                or pr.get("kind", "")
+            ),
             answer=str(pr.get("answer", "")),
             skill_tag=str(pr.get("kind", "core")),
         )
@@ -1109,18 +1408,24 @@ def _build_zip_from_pages(
     items: List[Dict[str, Any]] = []
     for idx, page in enumerate(pages_data):
         ctx = _page_to_context(page, store_name, font_family, ink_saver_bw)
-        items.append({"topic": str(page.get("topic", "Math")), "variant": idx + 1, "ctx": ctx})
+        items.append(
+            {"topic": str(page.get("topic", "Math")), "variant": idx + 1, "ctx": ctx}
+        )
 
     def _render_pdf(template_name: str, ctx_json: str) -> bytes:
         if template_name == "worksheet.html":
             payload = json.loads(ctx_json)
             title = payload.get("meta", {}).get("title", "")
-            match_idx = next((i for i, p in enumerate(pages_data) if str(p.get("topic")) == title), 0)
+            match_idx = next(
+                (i for i, p in enumerate(pages_data) if str(p.get("topic")) == title), 0
+            )
             return ws_pages[min(match_idx, len(ws_pages) - 1)] if ws_pages else b""
         if template_name == "answer_key.html":
             payload = json.loads(ctx_json)
             title = payload.get("meta", {}).get("title", "")
-            match_idx = next((i for i, p in enumerate(pages_data) if str(p.get("topic")) == title), 0)
+            match_idx = next(
+                (i for i, p in enumerate(pages_data) if str(p.get("topic")) == title), 0
+            )
             return key_pages[min(match_idx, len(key_pages) - 1)] if key_pages else b""
         if template_name == "cover_1x1.html":
             c_doc = _pdfmod.open()
@@ -1135,7 +1440,9 @@ def _build_zip_from_pages(
     def _pdf_to_png(pdf_bytes: bytes, dpi: int = 130) -> List[bytes]:
         return _pdf_pages_png(pdf_bytes, dpi=dpi)
 
-    log_file = os.environ.get("HAPPY_PAWS_LOG_PATH", "/tmp/happy_paws_product_log.csv")
+    log_file = os.environ.get(
+        "HAPPY_PAWS_LOG_PATH", "/tmp/happy_paws_product_log.csv"
+    )
     return build_tpt_pack_zip(
         items=items,
         render_pdf_fn=_render_pdf,
@@ -1186,11 +1493,11 @@ st.markdown(
 
 app_mode = st.radio(
     "Mode",
-    ["Worksheet Factory", "Vision Clone & GitHub Assets"],
+    ["Worksheet Factory", "AI Worksheet Studio"],
     horizontal=True,
     label_visibility="collapsed",
 )
-if app_mode == "Vision Clone & GitHub Assets":
+if app_mode == "AI Worksheet Studio":
     render_clone_studio_page()
     st.stop()
 
@@ -1199,11 +1506,24 @@ col_ctrl, col_prev = st.columns([0.96, 1.44], gap="medium")
 with col_ctrl:
     r1, r2, r3 = st.columns([0.85, 1.0, 1.15], gap="small")
     with r1:
-        grade = st.selectbox("Grade", ["Pre-K", "K", "1", "2", "3", "4", "5"], index=2, label_visibility="collapsed")
+        grade = st.selectbox(
+            "Grade",
+            ["Pre-K", "K", "1", "2", "3", "4", "5"],
+            index=2,
+            label_visibility="collapsed",
+        )
     with r2:
-        total_pages = st.selectbox("Pages", list(range(10, 101, 10)), index=2, format_func=lambda x: f"{x} Pages", label_visibility="collapsed")
+        total_pages = st.selectbox(
+            "Pages",
+            list(range(10, 101, 10)),
+            index=2,
+            format_func=lambda x: f"{x} Pages",
+            label_visibility="collapsed",
+        )
     with r3:
-        topic_mode = st.radio("Topics", ["All 10", "Pick"], horizontal=True, label_visibility="collapsed")
+        topic_mode = st.radio(
+            "Topics", ["All 10", "Pick"], horizontal=True, label_visibility="collapsed"
+        )
 
     spec = get_grade_spec(grade)
     probs_per_page = int(_spec_value(spec, "problems_per_page", 10))
@@ -1216,14 +1536,24 @@ with col_ctrl:
     if topic_mode == "All 10":
         base_topics = topics_all
     else:
-        base_topics = st.multiselect("Select Topics", topics_all, default=topics_all[:3], label_visibility="collapsed") or topics_all
+        base_topics = (
+            st.multiselect(
+                "Select Topics",
+                topics_all,
+                default=topics_all[:3],
+                label_visibility="collapsed",
+            )
+            or topics_all
+        )
 
     ordered_topics = [t for t in st.session_state[order_key] if t in base_topics] + [
         t for t in base_topics if t not in st.session_state[order_key]
     ]
     st.session_state[order_key] = ordered_topics
 
-    has_clock_topic = any(("time" in t.lower() or "clock" in t.lower()) for t in ordered_topics)
+    has_clock_topic = any(
+        ("time" in t.lower() or "clock" in t.lower()) for t in ordered_topics
+    )
 
     tab_plan, tab_media, tab_style = st.tabs(["1. Pacing", "2. Clock & Pics", "3. Style"])
 
@@ -1231,34 +1561,53 @@ with col_ctrl:
         valid_sfs = allowed_subformats(ordered_topics[0])
         p1, p2 = st.columns([0.9, 1.5], gap="small")
         with p1:
-            max_sf_count = st.slider("Max Sub", 1, max(1, len(valid_sfs)), len(valid_sfs))
+            max_sf_count = st.slider(
+                "Max Sub", 1, max(1, len(valid_sfs)), len(valid_sfs)
+            )
         with p2:
-            picked_sfs = st.multiselect("Sub-formats", valid_sfs, default=valid_sfs[:max_sf_count])
+            picked_sfs = st.multiselect(
+                "Sub-formats", valid_sfs, default=valid_sfs[:max_sf_count]
+            )
         selected_sfs = (picked_sfs or valid_sfs)[:max_sf_count]
 
         o_col, u_col, d_col = st.columns([2.2, 0.4, 0.4], gap="small")
         with o_col:
-            focus_topic = st.selectbox("Order Focus", ordered_topics, label_visibility="collapsed")
+            focus_topic = st.selectbox(
+                "Order Focus", ordered_topics, label_visibility="collapsed"
+            )
         with u_col:
             if st.button("↑", use_container_width=True, help="Move topic up"):
                 idx = ordered_topics.index(focus_topic)
                 if idx > 0:
-                    ordered_topics[idx - 1], ordered_topics[idx] = ordered_topics[idx], ordered_topics[idx - 1]
+                    ordered_topics[idx - 1], ordered_topics[idx] = (
+                        ordered_topics[idx],
+                        ordered_topics[idx - 1],
+                    )
                     st.session_state[order_key] = ordered_topics
                     st.rerun()
         with d_col:
             if st.button("↓", use_container_width=True, help="Move topic down"):
                 idx = ordered_topics.index(focus_topic)
                 if idx < len(ordered_topics) - 1:
-                    ordered_topics[idx + 1], ordered_topics[idx] = ordered_topics[idx], ordered_topics[idx + 1]
+                    ordered_topics[idx + 1], ordered_topics[idx] = (
+                        ordered_topics[idx],
+                        ordered_topics[idx + 1],
+                    )
                     st.session_state[order_key] = ordered_topics
                     st.rerun()
 
-        pacing_mode = st.radio("Split", ["Auto Split", "Custom Pages"], horizontal=True, label_visibility="collapsed")
+        pacing_mode = st.radio(
+            "Split",
+            ["Auto Split", "Custom Pages"],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
         custom_counts: Dict[str, int] = {}
         if pacing_mode == "Custom Pages":
             default_eq = max(1, int(total_pages) // max(1, len(ordered_topics)))
-            df_plan = pd.DataFrame([{"Topic": t, "Pages": default_eq} for t in ordered_topics])
+            df_plan = pd.DataFrame(
+                [{"Topic": t, "Pages": default_eq} for t in ordered_topics]
+            )
             edited_plan = st.data_editor(
                 df_plan,
                 hide_index=True,
@@ -1266,19 +1615,28 @@ with col_ctrl:
                 height=145,
                 column_config={
                     "Topic": st.column_config.TextColumn(disabled=True),
-                    "Pages": st.column_config.NumberColumn(min_value=0, max_value=100, step=1),
+                    "Pages": st.column_config.NumberColumn(
+                        min_value=0, max_value=100, step=1
+                    ),
                 },
             )
-            custom_counts = {str(r["Topic"]): int(r["Pages"]) for _, r in edited_plan.iterrows()}
+            custom_counts = {
+                str(r["Topic"]): int(r["Pages"]) for _, r in edited_plan.iterrows()
+            }
 
         topic_plan = _allocate_topic_pages(
             ordered_topics=ordered_topics,
             total_pages=int(total_pages),
             custom_counts=custom_counts if pacing_mode == "Custom Pages" else None,
-            pacing_mode="Custom Pages per Topic" if pacing_mode == "Custom Pages" else "Auto Split (Equal)",
+            pacing_mode="Custom Pages per Topic"
+            if pacing_mode == "Custom Pages"
+            else "Auto Split (Equal)",
         )
         plan_text = " · ".join(f"{t} ({c}p)" for t, c in topic_plan)
-        st.markdown(f"<div class='plan-pill' title='{plan_text}'>Plan: {plan_text}</div>", unsafe_allow_html=True)
+        st.markdown(
+            f"<div class='plan-pill' title='{plan_text}'>Plan: {plan_text}</div>",
+            unsafe_allow_html=True,
+        )
 
     with tab_media:
         if has_clock_topic:
@@ -1286,7 +1644,12 @@ with col_ctrl:
             with c_m1:
                 clock_mode = st.selectbox(
                     "Clock Mode",
-                    ["Auto by Topic / Stage", "Hour (:00)", "Half Hour (:30)", "5-Minute Intervals"],
+                    [
+                        "Auto by Topic / Stage",
+                        "Hour (:00)",
+                        "Half Hour (:30)",
+                        "5-Minute Intervals",
+                    ],
                     index=0,
                     label_visibility="collapsed",
                 )
@@ -1296,7 +1659,12 @@ with col_ctrl:
             clock_mode = "Auto by Topic / Stage"
             clock_draw_hands = False
 
-        visual_source = st.radio("Visuals", ["System", "Uploaded"], horizontal=True, label_visibility="collapsed")
+        visual_source = st.radio(
+            "Visuals",
+            ["System", "Uploaded"],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
         uploaded_visual_files = st.file_uploader(
             "Custom Images",
             type=["png", "jpg", "jpeg", "webp"],
@@ -1305,23 +1673,35 @@ with col_ctrl:
             label_visibility="collapsed",
         )
         if visual_source == "Uploaded" and uploaded_visual_files:
-            st.session_state["custom_visual_uris"] = _uploaded_images_to_uris(uploaded_visual_files)
+            st.session_state["custom_visual_uris"] = _uploaded_images_to_uris(
+                uploaded_visual_files
+            )
         custom_uris: List[str] = (
-            st.session_state.get("custom_visual_uris", []) if visual_source == "Uploaded" else []
+            st.session_state.get("custom_visual_uris", [])
+            if visual_source == "Uploaded"
+            else []
         )
 
     with tab_style:
         s1, s2 = st.columns([1, 1], gap="small")
         with s1:
-            font_family = st.selectbox("Font", FONT_OPTIONS, index=0, label_visibility="collapsed")
+            font_family = st.selectbox(
+                "Font", FONT_OPTIONS, index=0, label_visibility="collapsed"
+            )
         with s2:
-            border_name = st.selectbox("Border", list(BORDER_STYLES.keys()), index=0, label_visibility="collapsed")
+            border_name = st.selectbox(
+                "Border", list(BORDER_STYLES.keys()), index=0, label_visibility="collapsed"
+            )
 
         s3, s4 = st.columns([1.25, 0.95], gap="small")
         with s3:
-            store_name = st.text_input("Store", value="Happy Paws Learning", label_visibility="collapsed")
+            store_name = st.text_input(
+                "Store", value="Happy Paws Learning", label_visibility="collapsed"
+            )
         with s4:
-            seed = st.number_input("Seed", min_value=1, value=20261221, step=1, label_visibility="collapsed")
+            seed = st.number_input(
+                "Seed", min_value=1, value=20261221, step=1, label_visibility="collapsed"
+            )
 
         s5, s6 = st.columns([1, 1], gap="small")
         with s5:
@@ -1329,7 +1709,11 @@ with col_ctrl:
         with s6:
             show_key_preview = st.checkbox("Preview Key", value=False)
 
-    gen_btn = st.button(f"Generate {total_pages} Pages + Key", type="primary", use_container_width=True)
+    gen_btn = st.button(
+        f"Generate {total_pages} Pages + Key",
+        type="primary",
+        use_container_width=True,
+    )
 
 with col_prev:
     prev_png = _cached_preview_png(
@@ -1352,7 +1736,9 @@ with col_prev:
         st.markdown("</div>", unsafe_allow_html=True)
 
 if gen_btn:
-    with st.spinner(f"Generating {total_pages} single-page sheets + In-Box Answer Key..."):
+    with st.spinner(
+        f"Generating {total_pages} single-page sheets + In-Box Answer Key..."
+    ):
         pages_data = _attach_periods_and_answers(
             _generate_planned_pages(grade, topic_plan, selected_sfs, int(seed)),
             grade,
@@ -1387,7 +1773,9 @@ if gen_btn:
         ).write_pdf()
         tpt_pack_pdf = _merge_pdfs([ws_pdf, key_pdf])
         cover_topic = topic_plan[0][0] if topic_plan else ordered_topics[0]
-        cover_png = _build_tpt_cover_png(grade, cover_topic, int(total_pages), store_name=store_name)
+        cover_png = _build_tpt_cover_png(
+            grade, cover_topic, int(total_pages), store_name=store_name
+        )
         zip_pack = _build_zip_from_pages(
             pages_data=pages_data,
             ws_pdf=ws_pdf,
@@ -1421,7 +1809,9 @@ if pack:
             f"(QA passed · {qa['warning_count']} warnings)."
         )
     else:
-        st.warning(f"QA found {qa['error_count']} error(s) — review before listing on TPT.")
+        st.warning(
+            f"QA found {qa['error_count']} error(s) — review before listing on TPT."
+        )
 
     c1, c2, c3, c4, c5 = st.columns(5)
     g_slug = pack["grade"].lower()
