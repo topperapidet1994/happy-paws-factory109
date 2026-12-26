@@ -33,7 +33,7 @@ from fonts_setup import build_font_face_css
 from models import LayoutConfig, MetaConfig, ProblemItem, ThemeConfig, WorksheetContext
 from pack_exporter import build_tpt_pack_zip
 from qa_verifier import verify_v6_pages
-from vision_clone_studio import render_vision_clone_studio
+from clone_studio_page import render_clone_studio_page
 
 try:
     import pymupdf as _pdfmod
@@ -1191,7 +1191,7 @@ app_mode = st.radio(
     label_visibility="collapsed",
 )
 if app_mode == "Vision Clone & GitHub Assets":
-    render_vision_clone_studio(default_store_name="Happy Paws Learning")
+    render_clone_studio_page()
     st.stop()
 
 col_ctrl, col_prev = st.columns([0.96, 1.44], gap="medium")
