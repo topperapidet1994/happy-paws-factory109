@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 import os
@@ -39,6 +40,7 @@ _FONT_PRESETS: Dict[str, List[str]] = {
     "sarabun": ["Sarabun-Bold.ttf", "DejaVuSans-Bold.ttf"],
 }
 
+# Single Source of Truth: ทุกโหมดผูก title, directions, layout และช่วงตัวเลขไว้ด้วยกัน
 _MODE_SPECS: Dict[str, Dict[str, Any]] = {
     "counting_1_10": {
         "keywords": ("นับ", "counting", "count 1", "1 to 10", "1-10"),
@@ -176,9 +178,9 @@ class WorksheetDesignSpec:
     title: str = "Multiplication Practice"
     subtitle: str = "Directions: Multiply vertically and write each answer."
     accent_hex: str = "#1E3A5F"
-    frame_style: str = "double"           # double | dashed | rounded
-    card_style: str = "rounded"           # rounded | dashed | sharp
-    card_layout: str = "vertical_math"    # vertical_math | horizontal_eq | compare_boxes | ten_frame | counting_grid | clock_face
+    frame_style: str = "double"
+    card_style: str = "rounded"
+    card_layout: str = "vertical_math"
     font_preset: str = "auto"
     cols: int = 4
     rows: int = 5
@@ -192,18 +194,12 @@ class WorksheetDesignSpec:
     gap_ratio: float = 0.020
     show_name_line: bool = True
     show_score_box: bool = True
-    source_note: str = "AI-Guided Blueprint"
+    source_note: str = "Local Blueprint"
+    prompt_hash: str = ""
 
 
-def _contains_thai(text: str) -> bool:
-    return any("\u0e00" <= ch <= "\u0e7f" for ch in (text or ""))
-
-
-def _ensure_english_text(text: str, fallback: str) -> str:
-    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
-    if not cleaned or _contains_thai(cleaned):
-        return fallback
-    return cleaned
+def _prompt_hash(prompt_th: str) -> str:
+    return hashlib.sha256((prompt_th or "").strip().encode("utf-8")).hexdigest()[:12]
 
 
 def _resolve_mode_from_prompt(prompt_th: str, fallback_mode: str = "mul_2x1") -> str:
@@ -225,15 +221,15 @@ def _resolve_mode_from_prompt(prompt_th: str, fallback_mode: str = "mul_2x1") ->
     return fallback_mode if fallback_mode in _MODE_SPECS else "mul_2x1"
 
 
-def _align_spec_to_prompt(spec: WorksheetDesignSpec, prompt_th: str) -> WorksheetDesignSpec:
+def _enforce_single_source_spec(spec: WorksheetDesignSpec, prompt_th: str) -> WorksheetDesignSpec:
     mode = _resolve_mode_from_prompt(prompt_th, fallback_mode=spec.math_mode)
     cfg = _MODE_SPECS[mode]
 
-    # ความจริงหลักมาจาก mode เดียวเสมอ: ชื่อเรื่อง คำสั่ง โครงการ์ด และโหมดโจทย์ตรงกัน 100%
     spec.math_mode = mode
     spec.card_layout = cfg["card_layout"]
     spec.title = cfg["title"]
     spec.subtitle = cfg["subtitle"]
+    spec.prompt_hash = _prompt_hash(prompt_th)
 
     if mode in ("counting_1_10", "ten_frame_tf"):
         spec.cols = max(2, min(3, spec.cols))
@@ -316,17 +312,10 @@ def _infer_local_spec(prompt_th: str) -> WorksheetDesignSpec:
         max_a=cfg["max_a"],
         min_b=cfg["min_b"],
         max_b=cfg["max_b"],
-        source_note="Local Blueprint",
+        source_note="Local Deterministic Blueprint",
+        prompt_hash=_prompt_hash(prompt_th),
     )
-    return _align_spec_to_prompt(spec, prompt_th)
-
-
-def _parse_gemini_code_patch(raw_text: str) -> Dict[str, Any]:
-    try:
-        obj = _extract_json_object(raw_text)
-        return obj if isinstance(obj, dict) else {}
-    except Exception:
-        return {}
+    return _enforce_single_source_spec(spec, prompt_th)
 
 
 def design_worksheet_blueprint_with_gemini(
@@ -334,31 +323,28 @@ def design_worksheet_blueprint_with_gemini(
     api_key: str = "",
     preferred_model: str = "gemini-3.8-flash",
     ref_image_bytes: Optional[bytes] = None,
-) -> Tuple[WorksheetDesignSpec, str]:
+) -> Tuple[WorksheetDesignSpec, str, bool]:
+    """คืน (spec, status_msg, used_gemini_api)"""
     fallback = _infer_local_spec(prompt_th)
     key = get_gemini_api_key(api_key)
     if not key:
-        return fallback, "Local Blueprint (English locked; no GEMINI_API_KEY)"
+        return fallback, "Fallback: ไม่มี GEMINI_API_KEY (ใช้สเปกตามเรื่องที่สั่ง)", False
 
     system_prompt = (
-        "You are an autonomous worksheet designer. Plan a fresh layout for THIS run based on the Thai prompt.\n"
-        "ALL text fields (title, subtitle) MUST be English ONLY.\n"
+        "Plan layout styling parameters for THIS worksheet request.\n"
         "Return ONLY JSON:\n"
         "{\n"
         '  "math_mode": "counting_1_10 | mul_2x1 | mul_table | add_2d | sub_2d | div_basic | compare_num | ten_frame_tf | clock_read",\n'
-        '  "title": "English title",\n'
-        '  "subtitle": "Directions: concise English instruction",\n'
         '  "accent_hex": "#1E3A5F",\n'
         '  "frame_style": "double | dashed | rounded",\n'
         '  "card_style": "rounded | dashed | sharp",\n'
         '  "font_preset": "auto | penmanship | noto_thai | sarabun",\n'
         '  "cols": 4, "rows": 5,\n'
-        '  "header_ratio": 0.088, "margin_ratio": 0.040, "gap_ratio": 0.020,\n'
-        '  "min_a": 12, "max_a": 99, "min_b": 2, "max_b": 9\n'
+        '  "header_ratio": 0.088, "margin_ratio": 0.040, "gap_ratio": 0.020\n'
         "}"
     )
 
-    parts: List[Dict[str, Any]] = [{"text": f"{system_prompt}\n\nUser request: {prompt_th}"}]
+    parts: List[Dict[str, Any]] = [{"text": f"{system_prompt}\n\nRequest: {prompt_th}"}]
     if ref_image_bytes:
         b64_img, _ = _prepare_jpeg_b64(ref_image_bytes, max_side=1280)
         parts.append({"inline_data": {"mime_type": "image/jpeg", "data": b64_img}})
@@ -375,7 +361,7 @@ def design_worksheet_blueprint_with_gemini(
         url = f"{_GEMINI_BASE}/{m_clean}:generateContent"
         payload = {
             "contents": [{"parts": parts}],
-            "generationConfig": {"temperature": 0.65, "responseMimeType": "application/json"},
+            "generationConfig": {"temperature": 0.5, "responseMimeType": "application/json"},
         }
         try:
             code, text = _request_gemini("POST", url, headers=headers, payload=payload, timeout=40)
@@ -391,34 +377,33 @@ def design_worksheet_blueprint_with_gemini(
             cands = data.get("candidates") or []
             raw_parts = ((cands[0] or {}).get("content") or {}).get("parts") or []
             raw_json = "".join(str(p.get("text", "")) for p in raw_parts if isinstance(p, dict))
-            obj = _parse_gemini_code_patch(raw_json)
+            obj = _extract_json_object(raw_json)
+            if not isinstance(obj, dict):
+                continue
 
             spec = WorksheetDesignSpec(
-                title=_ensure_english_text(str(obj.get("title") or ""), fallback.title)[:80],
-                subtitle=_ensure_english_text(str(obj.get("subtitle") or ""), fallback.subtitle)[:120],
                 accent_hex=str(obj.get("accent_hex") or fallback.accent_hex).strip(),
                 frame_style=obj.get("frame_style") if obj.get("frame_style") in ("double", "dashed", "rounded") else fallback.frame_style,
                 card_style=obj.get("card_style") if obj.get("card_style") in ("rounded", "dashed", "sharp") else fallback.card_style,
-                card_layout=fallback.card_layout,
                 font_preset=obj.get("font_preset") if obj.get("font_preset") in _FONT_PRESETS else fallback.font_preset,
                 cols=max(2, min(5, int(obj.get("cols", fallback.cols) or fallback.cols))),
                 rows=max(3, min(6, int(obj.get("rows", fallback.rows) or fallback.rows))),
                 math_mode=str(obj.get("math_mode") or fallback.math_mode).strip(),
-                header_ratio=max(0.068, min(0.12, float(obj.get("header_ratio", fallback.header_ratio) or fallback.header_ratio))),
-                margin_ratio=max(0.032, min(0.06, float(obj.get("margin_ratio", fallback.margin_ratio) or fallback.margin_ratio))),
-                gap_ratio=max(0.012, min(0.035, float(obj.get("gap_ratio", fallback.gap_ratio) or fallback.gap_ratio))),
-                min_a=max(1, int(obj.get("min_a", fallback.min_a) or fallback.min_a)),
-                max_a=max(2, int(obj.get("max_a", fallback.max_a) or fallback.max_a)),
-                min_b=max(0, int(obj.get("min_b", fallback.min_b) or fallback.min_b)),
-                max_b=max(2, int(obj.get("max_b", fallback.max_b) or fallback.max_b)),
+                header_ratio=max(0.072, min(0.115, float(obj.get("header_ratio", fallback.header_ratio) or fallback.header_ratio))),
+                margin_ratio=max(0.035, min(0.055, float(obj.get("margin_ratio", fallback.margin_ratio) or fallback.margin_ratio))),
+                gap_ratio=max(0.014, min(0.032, float(obj.get("gap_ratio", fallback.gap_ratio) or fallback.gap_ratio))),
+                min_a=fallback.min_a,
+                max_a=fallback.max_a,
+                min_b=fallback.min_b,
+                max_b=fallback.max_b,
                 source_note=f"Gemini ({m_clean})",
             )
-            spec = _align_spec_to_prompt(spec, prompt_th)
-            return spec, f"AI planned ({m_clean})"
+            spec = _enforce_single_source_spec(spec, prompt_th)
+            return spec, f"Gemini ตอบสำเร็จ ({m_clean})", True
         except Exception as exc:
             errors.append(f"{m_clean}:{exc}")
 
-    return fallback, f"Fallback ({' | '.join(errors[:2])})"
+    return fallback, f"Fallback ({' | '.join(errors[:2])})", False
 
 
 def _build_page_cards(spec: WorksheetDesignSpec, seed: int, page_num: int) -> List[QuestionCard]:
@@ -589,9 +574,6 @@ def _render_blueprint_page(
     accent = (185, 42, 42) if is_answer_key else _hex_to_rgb(spec.accent_hex)
     banner_bg = (254, 243, 243) if is_answer_key else (243, 247, 252)
 
-    title_en = _ensure_english_text(spec.title, "Math Practice Worksheet")
-    subtitle_en = _ensure_english_text(spec.subtitle, "Directions: Complete each problem carefully.")
-
     outer = int(min(w, h) * spec.margin_ratio)
     ox0, oy0, ox1, oy1 = outer, outer, w - outer, h - outer
     if spec.frame_style == "double":
@@ -616,13 +598,11 @@ def _render_blueprint_page(
     draw.rounded_rectangle([badge_x0, badge_y0, w - pad_x - 10, badge_y0 + bh + 10], radius=10, fill=accent)
     draw.text((badge_x0 + 8, badge_y0 + 4), badge, fill=(255, 255, 255), font=f_badge)
 
-    heading = f"{title_en} — Answer Key" if is_answer_key else title_en
+    heading = f"{spec.title} — Answer Key" if is_answer_key else spec.title
     center_max_w = max(140, (w - pad_x * 2) - (bw * 2) - 64)
     f_title = _fit_font(draw, heading, font_path, max_w=center_max_w, max_h=int(banner_h * 0.68), start_size=int(w * 0.036))
     tw, th = _text_size(draw, heading, f_title)
-    tx = (w - tw) // 2
-    ty = top_y + (banner_h - th) // 2 - 2
-    draw.text((tx, ty), heading, fill=accent if is_answer_key else (15, 28, 48), font=f_title)
+    draw.text(((w - tw) // 2, top_y + (banner_h - th) // 2 - 2), heading, fill=accent if is_answer_key else (15, 28, 48), font=f_title)
 
     body_size = max(18, int(w * 0.0185))
     f_body = _load_font(body_size, font_path)
@@ -632,9 +612,9 @@ def _render_blueprint_page(
     draw.text((pad_x, meta_y), "Name: ______________     Score: _____", fill=(30, 41, 59), font=f_body)
 
     dir_y = meta_y + meta_h + int(h * 0.014)
-    f_dir = _fit_font(draw, subtitle_en, font_path, max_w=w - pad_x * 2, max_h=meta_h + 6, start_size=body_size, min_size=16)
-    _, dir_h = _text_size(draw, subtitle_en, f_dir)
-    draw.text((pad_x, dir_y), subtitle_en, fill=(30, 41, 59), font=f_dir)
+    f_dir = _fit_font(draw, spec.subtitle, font_path, max_w=w - pad_x * 2, max_h=meta_h + 6, start_size=body_size, min_size=16)
+    _, dir_h = _text_size(draw, spec.subtitle, f_dir)
+    draw.text((pad_x, dir_y), spec.subtitle, fill=(30, 41, 59), font=f_dir)
 
     footer_y = oy1 - int(h * 0.030)
     grid_top = dir_y + dir_h + int(h * 0.022)
@@ -739,14 +719,13 @@ def _render_blueprint_page(
             if is_answer_key and c.answer:
                 _draw_right_aligned(draw, c.answer, right_x, y_line + 5, f_ans, (185, 28, 28))
 
-    brand_txt = _ensure_english_text(store_brand, "Happy Paws Learning")
-    draw.text((pad_x, footer_y), brand_txt, fill=(105, 115, 130), font=f_qid)
+    draw.text((pad_x, footer_y), store_brand, fill=(105, 115, 130), font=f_qid)
     return img
 
 
 def render_clone_studio_page() -> None:
     st.subheader("AI Worksheet Studio (AI Plans • Code Draws)")
-    st.caption("สั่งเป็นภาษาไทยได้เลย — AI วางโครงรอบต่อรอบ โค้ดวาดเอง ล็อกเรื่องเดียวทั้งหน้า และข้อความบนใบงาน/เฉลยเป็นภาษาอังกฤษเสมอ")
+    st.caption("สั่งเป็นภาษาไทยได้เลย — ล็อกเรื่องเดียวทั้งหน้า และข้อความบนใบงาน/เฉลยเป็นภาษาอังกฤษเสมอ")
 
     col_ctrl, col_main = st.columns([1, 2.2], gap="large")
 
@@ -770,14 +749,17 @@ def render_clone_studio_page() -> None:
         seed = st.number_input("Seed สุ่มโจทย์", min_value=1, max_value=999999, value=42)
         gen_design = st.button("1. ให้ AI วางโครง & สร้างต้นฉบับ", type="primary", use_container_width=True)
 
-    if "ai_design_spec" not in st.session_state:
+    cur_hash = _prompt_hash(prompt_th)
+    prev_spec: Optional[WorksheetDesignSpec] = st.session_state.get("ai_design_spec")
+    if prev_spec is None or prev_spec.prompt_hash != cur_hash:
         st.session_state["ai_design_spec"] = _infer_local_spec(prompt_th)
-        st.session_state["ai_design_status"] = "Ready"
+        st.session_state["ai_design_status"] = "Ready (ตรงตามเรื่องที่พิมพ์)"
+        st.session_state["ai_used_gemini"] = False
 
     if gen_design:
         ref_bytes = ref_upload.getvalue() if ref_upload is not None else None
-        with st.spinner("AI planning layout & drawing English worksheet..."):
-            spec, status = design_worksheet_blueprint_with_gemini(
+        with st.spinner("Planning layout & rendering English worksheet..."):
+            spec, status, used_api = design_worksheet_blueprint_with_gemini(
                 prompt_th=prompt_th,
                 api_key=api_key_input,
                 preferred_model=model_name,
@@ -785,11 +767,14 @@ def render_clone_studio_page() -> None:
             )
         st.session_state["ai_design_spec"] = spec
         st.session_state["ai_design_status"] = status
+        st.session_state["ai_used_gemini"] = used_api
         st.session_state["ai_studio_prompt"] = prompt_th
         st.session_state.pop("ai_studio_zip", None)
 
-    spec: WorksheetDesignSpec = _align_spec_to_prompt(st.session_state["ai_design_spec"], prompt_th)
-    st.caption(f"สถานะ: {st.session_state.get('ai_design_status', '')} | Topic: `{spec.math_mode}` | Grid: `{spec.cols}×{spec.rows}`")
+    spec = _enforce_single_source_spec(st.session_state["ai_design_spec"], prompt_th)
+    used_gemini = bool(st.session_state.get("ai_used_gemini", False))
+    badge_txt = "GEMINI API" if used_gemini else "LOCAL FALLBACK"
+    st.caption(f"[{badge_txt}] {st.session_state.get('ai_design_status', '')} | Topic: `{spec.math_mode}` | Grid: `{spec.cols}×{spec.rows}`")
 
     with col_main:
         p1_cards = _build_page_cards(spec, seed=int(seed), page_num=1)
